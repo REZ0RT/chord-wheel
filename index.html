@@ -1,0 +1,3279 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>The Chord Wheel — Interactive Edition</title>
+  <script src="https://cdn.tailwindcss.com/3.4.17"></script>
+  <script>
+    tailwind.config = {
+      theme: {
+        extend: {
+          colors: {
+            purple: {
+              50:  'rgb(var(--accent-50) / <alpha-value>)',
+              100: 'rgb(var(--accent-100) / <alpha-value>)',
+              200: 'rgb(var(--accent-200) / <alpha-value>)',
+              300: 'rgb(var(--accent-300) / <alpha-value>)',
+              400: 'rgb(var(--accent-400) / <alpha-value>)',
+              500: 'rgb(var(--accent-500) / <alpha-value>)',
+              600: 'rgb(var(--accent-600) / <alpha-value>)',
+              700: 'rgb(var(--accent-700) / <alpha-value>)',
+              800: 'rgb(var(--accent-800) / <alpha-value>)',
+              900: 'rgb(var(--accent-900) / <alpha-value>)',
+              950: 'rgb(var(--accent-950) / <alpha-value>)'
+            }
+          }
+        }
+      }
+    };
+  </script>
+  <script src="https://cdn.jsdelivr.net/npm/tone@14.8.49/build/Tone.js"></script>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet" />
+  <style>
+    :root {
+      color-scheme: dark;
+      --accent-50: 250 245 255;
+      --accent-100: 243 232 255;
+      --accent-200: 233 213 255;
+      --accent-300: 216 180 254;
+      --accent-400: 192 132 252;
+      --accent-500: 168 85 247;
+      --accent-600: 147 51 234;
+      --accent-700: 126 34 206;
+      --accent-800: 107 33 168;
+      --accent-900: 88 28 135;
+      --accent-950: 59 7 100;
+      --accent-bg-glow: #1f1b24;
+    }
+    #accentColorPicker {
+      -webkit-appearance: none;
+      appearance: none;
+      background: none;
+      border: 1px solid rgba(255, 255, 255, 0.35);
+      border-radius: 9999px;
+      padding: 0;
+      width: 16px;
+      height: 16px;
+      cursor: pointer;
+    }
+    #accentColorPicker::-webkit-color-swatch-wrapper { padding: 0; border-radius: 9999px; }
+    #accentColorPicker::-webkit-color-swatch { border: none; border-radius: 9999px; }
+    #accentColorPicker::-moz-color-swatch { border: none; border-radius: 9999px; }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      font-family: 'Inter', -apple-system, BlinkMacSystemFont, sans-serif;
+      background: #0e0f14;
+      color: #f4f4f5;
+      min-height: 100vh;
+    }
+    .wheel-viewport {
+      overflow: hidden;
+      border-radius: 1.25rem;
+      contain: layout style paint;
+    }
+    .wheel-viewport.is-dragging #baseWheelLayer,
+    .wheel-viewport.is-panning #baseWheelLayer,
+    .wheel-viewport.is-panning #overlaySvg {
+      pointer-events: none;
+    }
+    .wheel-viewport.is-fullscreen {
+      position: fixed;
+      inset: 0;
+      z-index: 9999;
+      max-width: none !important;
+      width: 100vw !important;
+      height: 100vh !important;
+      aspect-ratio: auto !important;
+      border-radius: 0 !important;
+      background: #0b0c10 !important;
+      border: none !important;
+    }
+    .wheel-viewport:fullscreen {
+      width: 100vw;
+      height: 100vh;
+      max-width: none;
+      border-radius: 0;
+      background: #0b0c10;
+    }
+    .wheel-zoom-wrap {
+      transform-origin: center center;
+      transition: transform 0.2s cubic-bezier(0.22, 1, 0.36, 1);
+      will-change: transform;
+      backface-visibility: hidden;
+    }
+    .wheel-stage {
+      touch-action: none;
+      user-select: none;
+      -webkit-user-select: none;
+    }
+    .overlay-svg {
+      transform-origin: center center;
+      will-change: transform;
+      backface-visibility: hidden;
+    }
+    .overlay-svg.snapping {
+      transition: transform 0.36s cubic-bezier(0.22, 1, 0.36, 1);
+    }
+    .overlay-disk {
+      cursor: grab;
+      pointer-events: auto;
+    }
+    .overlay-disk:active {
+      cursor: grabbing;
+    }
+    .chord-hit {
+      cursor: pointer;
+    }
+    .chord-hit .wedge-hover {
+      transition: opacity 0.14s ease;
+    }
+    .chord-hit:hover .wedge-hover {
+      opacity: 0.25;
+    }
+    .btn-chip {
+      transition: background-color 0.15s ease, color 0.15s ease, border-color 0.15s ease, transform 0.1s ease;
+    }
+    .btn-chip:active {
+      transform: scale(0.97);
+    }
+  </style>
+</head>
+<body class="antialiased">
+  <div class="max-w-6xl mx-auto px-4 py-4 md:py-6">
+    <!-- Header -->
+    <header class="flex flex-wrap items-center justify-between gap-3 mb-4">
+      <div>
+        <h1 class="text-xl md:text-2xl font-extrabold tracking-tight text-purple-300">
+          The Chord Wheel
+        </h1>
+        <p class="text-xs md:text-sm text-zinc-400">
+          Faithful 24-slot minor ring &amp; tabbed diminished wheel with the draggable clear overlay and extension suggestions.
+        </p>
+      </div>
+      <div class="flex flex-wrap items-center gap-2">
+        <button id="overlayStyleBtn" type="button" class="btn-chip px-3 py-1.5 rounded-full text-xs font-semibold border border-zinc-700 bg-zinc-800/90 text-zinc-100 hover:bg-zinc-700 shadow-sm">
+          Overlay: <span id="overlayStyleLabel" class="text-purple-300">Tinted</span>
+        </button>
+        <label id="accentColorPill" title="Accent color (double-click to reset)" class="btn-chip inline-flex items-center gap-1.5 pl-2.5 pr-3 py-1.5 rounded-full text-xs font-semibold border border-zinc-700 bg-zinc-800/90 text-zinc-100 hover:bg-zinc-700 shadow-sm cursor-pointer">
+          <input id="accentColorPicker" type="color" value="#7e22ce" aria-label="Choose UI accent color" />
+          <span class="text-zinc-200">Accent</span>
+        </label>
+        <label id="pianoStatusBadge" class="inline-flex items-center gap-1.5 pl-2.5 pr-2 py-1 rounded-full text-[11px] font-semibold border border-zinc-700 bg-zinc-900/90 text-zinc-200 shadow-sm hover:border-zinc-500 transition-colors cursor-pointer">
+          <span id="pianoStatusDot" class="w-1.5 h-1.5 rounded-full bg-amber-400 animate-pulse shrink-0" aria-hidden="true"></span>
+          <span id="pianoStatusText" class="sr-only">Loading Grand Piano…</span>
+          <select id="instrumentSelect" aria-label="Choose playback instrument" class="bg-transparent text-[11px] font-semibold text-zinc-200 focus:outline-none cursor-pointer pr-1">
+            <option value="piano" class="bg-zinc-900 text-zinc-100">Grand Piano</option>
+            <option value="guitar" class="bg-zinc-900 text-zinc-100">Acoustic Guitar</option>
+            <option value="organ" class="bg-zinc-900 text-zinc-100">Clean Organ</option>
+            <option value="strings" class="bg-zinc-900 text-zinc-100">Clean Strings</option>
+          </select>
+        </label>
+        <button id="soundToggle" type="button" class="btn-chip inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full text-xs font-semibold border border-zinc-700 bg-zinc-800/90 text-zinc-100 hover:bg-zinc-700 shadow-sm">
+          <span id="soundIcon" aria-hidden="true">🔊</span>
+          <span id="soundLabel">Sound On</span>
+        </button>
+        <a href="https://www.patreon.com/c/REZ0RT" target="_blank" rel="noopener noreferrer" title="Support on Patreon" class="btn-chip inline-flex items-center gap-1.5 px-2.5 sm:px-3 py-1.5 rounded-full text-xs font-semibold border border-purple-700/60 bg-zinc-800/90 text-purple-200 hover:bg-purple-950/60 hover:border-purple-500/80 hover:text-white shadow-sm whitespace-nowrap shrink-0">
+          <svg viewBox="0 0 24 24" class="w-3.5 h-3.5 text-purple-300 shrink-0" fill="currentColor" aria-hidden="true">
+            <path d="M12 21.35l-1.45-1.32C5.4 15.36 2 12.28 2 8.5 2 5.42 4.42 3 7.5 3c1.74 0 3.41.81 4.5 2.09C13.09 3.81 14.76 3 16.5 3 19.58 3 22 5.42 22 8.5c0 3.78-3.4 6.86-8.55 11.54L12 21.35z"/>
+          </svg>
+          <span>Patreon</span>
+        </a>
+      </div>
+    </header>
+
+    <main class="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
+      <!-- Left: Wheel Canvas -->
+      <section class="lg:col-span-7 bg-zinc-900/90 border border-zinc-800 rounded-3xl p-3 sm:p-5 shadow-xl flex flex-col items-center">
+        <!-- Rotation, Mode & Zoom Bar -->
+        <div class="w-full flex flex-wrap items-center justify-between gap-2 mb-3">
+          <div class="inline-flex items-center rounded-full border border-zinc-700 bg-zinc-950/70 p-0.5">
+            <button id="modeMajorBtn" type="button" class="btn-chip px-2.5 sm:px-3 py-1 rounded-full text-xs font-semibold bg-purple-700 text-white shadow-sm">
+              Major
+            </button>
+            <button id="modeRelMinorBtn" type="button" title="Relative minor (same key signature & wheel position)" class="btn-chip px-2.5 sm:px-3 py-1 rounded-full text-xs font-semibold text-zinc-400 hover:text-zinc-100">
+              Minor
+            </button>
+            <button id="modeParallelMinorBtn" type="button" title="Parallel minor (same root note, rotates wheel -3 steps)" class="btn-chip px-2.5 sm:px-3 py-1 rounded-full text-xs font-semibold text-zinc-400 hover:text-zinc-100">
+              Parallel Minor
+            </button>
+          </div>
+          <div class="flex items-center gap-1.5">
+            <button id="rotateCCW" type="button" title="Rotate counter-clockwise (←)" class="btn-chip h-8 w-8 rounded-full border border-zinc-700 bg-zinc-800 hover:bg-zinc-700 text-zinc-100 font-bold flex items-center justify-center shadow-sm">
+              ↺
+            </button>
+            <span id="wheelStepPill" class="px-3 py-1 rounded-full bg-purple-950/70 border border-purple-700/60 text-purple-200 text-xs font-bold min-w-[90px] text-center">
+              C Major
+            </span>
+            <button id="rotateCW" type="button" title="Rotate clockwise (→)" class="btn-chip h-8 w-8 rounded-full border border-zinc-700 bg-zinc-800 hover:bg-zinc-700 text-zinc-100 font-bold flex items-center justify-center shadow-sm">
+              ↻
+            </button>
+          </div>
+        </div>
+
+        <!-- SVG Wheel Viewport with Zoom -->
+        <div id="wheelViewport" class="wheel-viewport w-full max-w-[620px] aspect-square relative flex items-center justify-center bg-zinc-950/60 border border-zinc-800/80">
+          <!-- Fullscreen Toggle (top-left corner) -->
+          <button id="fullscreenBtn" type="button" title="Toggle fullscreen" aria-label="Toggle fullscreen" class="btn-chip absolute top-3 left-3 z-10 h-8 w-8 rounded-lg bg-zinc-900/95 border border-zinc-700/80 hover:bg-zinc-700 text-zinc-200 flex items-center justify-center shadow-lg">
+            <svg id="fsIconEnter" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="w-4 h-4" aria-hidden="true">
+              <path d="M8 3H5a2 2 0 0 0-2 2v3" />
+              <path d="M21 8V5a2 2 0 0 0-2-2h-3" />
+              <path d="M3 16v3a2 2 0 0 0 2 2h3" />
+              <path d="M16 21h3a2 2 0 0 0 2-2v-3" />
+            </svg>
+            <svg id="fsIconExit" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="w-4 h-4 hidden" aria-hidden="true">
+              <path d="M4 14h4v4" />
+              <path d="M20 10h-4V6" />
+              <path d="M14 20v-4h4" />
+              <path d="M10 4v4H6" />
+            </svg>
+          </button>
+          <!-- Wheel Color Theme Switcher (top-right corner) -->
+          <div class="absolute top-3 right-3 z-10 inline-flex items-center rounded-full bg-zinc-900/95 border border-zinc-700/80 p-0.5 shadow-lg">
+            <button id="themePastelBtn" type="button" class="btn-chip px-2.5 py-1 rounded-full text-[11px] font-semibold bg-purple-700 text-white shadow-sm">
+              Pastel
+            </button>
+            <button id="themeSolidBtn" type="button" class="btn-chip px-2.5 py-1 rounded-full text-[11px] font-semibold text-zinc-400 hover:text-zinc-100">
+              Solid
+            </button>
+            <button id="themePlainBtn" type="button" title="Plain monochrome color (click to pick, double-click to reset)" class="btn-chip relative inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[11px] font-semibold text-zinc-400 hover:text-zinc-100">
+              <span id="plainColorDot" class="w-2.5 h-2.5 rounded-full border border-white/40 shrink-0" style="background:#e4e4e7" aria-hidden="true"></span>
+              <span>Plain</span>
+            </button>
+            <input id="plainColorPicker" type="color" value="#e4e4e7" aria-label="Choose Plain wheel color" class="sr-only" tabindex="-1" />
+          </div>
+          <!-- Bottom-left Wheel Enharmonic Toggle + Hover Chord Pill -->
+          <div class="absolute bottom-3 left-3 z-10 flex items-center gap-2">
+            <div id="wheelEnhToggleGroup" class="inline-flex items-center rounded-full bg-zinc-900/95 border border-zinc-700/80 p-1 shadow-lg min-h-[36px]">
+              <button id="wheelEnhLeftBtn" type="button" class="btn-chip px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-purple-700 text-white">♭</button>
+              <button id="wheelEnhRightBtn" type="button" class="btn-chip px-2.5 py-0.5 rounded-full text-[11px] font-bold text-zinc-400 hover:text-zinc-100">♯</button>
+            </div>
+            <div id="hoverChordPill" class="pointer-events-none opacity-0 transition-opacity duration-150 inline-flex items-center gap-2 rounded-full bg-zinc-900/95 border border-zinc-700/80 px-3.5 py-1.5 shadow-lg min-h-[36px]">
+              <span id="hoverChordText" class="text-sm font-extrabold text-purple-300 tracking-tight"></span>
+              <span class="w-px h-3.5 bg-zinc-700" aria-hidden="true"></span>
+              <span id="hoverChordNotes" class="text-xs font-mono font-semibold text-zinc-200 tracking-wide"></span>
+            </div>
+          </div>
+          <!-- Floating Zoom Controls -->
+          <div class="absolute bottom-3 right-3 z-10 inline-flex items-center gap-1 rounded-full bg-zinc-900/95 border border-zinc-700/80 px-1.5 py-1 shadow-lg">
+            <button id="zoomOutBtn" type="button" title="Zoom out" class="btn-chip h-7 w-7 rounded-full hover:bg-zinc-700 text-zinc-200 font-bold text-sm flex items-center justify-center">−</button>
+            <button id="zoomResetBtn" type="button" title="Reset zoom to 100%" class="btn-chip px-2 h-7 rounded-full hover:bg-zinc-700 text-zinc-200 text-[11px] font-semibold min-w-[46px] text-center">100%</button>
+            <button id="zoomInBtn" type="button" title="Zoom in" class="btn-chip h-7 w-7 rounded-full hover:bg-zinc-700 text-zinc-200 font-bold text-sm flex items-center justify-center">+</button>
+            <span class="w-px h-4 bg-zinc-700 mx-0.5" aria-hidden="true"></span>
+            <button id="fitScreenBtn" type="button" title="Center & fit to view" aria-label="Center and fit wheel to view" class="btn-chip h-7 w-7 rounded-full hover:bg-zinc-700 text-zinc-200 flex items-center justify-center">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" class="w-3.5 h-3.5" aria-hidden="true">
+                <polyline points="15 3 21 3 21 9" />
+                <line x1="14" y1="10" x2="21" y2="3" />
+                <polyline points="9 21 3 21 3 15" />
+                <line x1="10" y1="14" x2="3" y2="21" />
+                <polyline points="21 15 21 21 15 21" />
+                <line x1="14" y1="14" x2="21" y2="21" />
+                <polyline points="3 9 3 3 9 3" />
+                <line x1="10" y1="10" x2="3" y2="3" />
+              </svg>
+            </button>
+          </div>
+          <div id="wheelZoomWrap" class="wheel-stage wheel-zoom-wrap w-full h-full flex items-center justify-center p-2">
+            <div class="relative w-full h-full flex items-center justify-center">
+              <svg id="chordWheelSvg" viewBox="-430 -430 860 860" class="w-full h-full overflow-visible" role="img" aria-label="The Chord Wheel with pastel Circle of Fifths, 24-wedge minor ring, protruding diminished tabs, and rotating disk overlay">
+                <!-- Inner white key signature plate -->
+                <circle cx="0" cy="0" r="146" fill="#ffffff" stroke="#1f2937" stroke-width="1.4" />
+                <!-- Layer 1: Static Base Wheel (never re-rasterized while spinning!) -->
+                <g id="baseWheelLayer"></g>
+              </svg>
+              <!-- Layer 2: Separate GPU-composited Rotating Disk Overlay -->
+              <svg id="overlaySvg" viewBox="-430 -430 860 860" class="overlay-svg snapping w-full h-full overflow-visible absolute inset-0 pointer-events-none" aria-hidden="true">
+                <g id="overlayDisk" class="overlay-disk">
+                  <!-- Soft translucent acetate mask covering out-of-key chords -->
+                  <path id="overlayMaskPath" fill="rgba(255,255,255,0.68)" fill-rule="evenodd" stroke="#374151" stroke-width="1.3" />
+                  <!-- Crisp cutout outlines, Roman numerals, tiny extension suggestions, KEY/SIGNATURE boxes -->
+                  <g id="overlayMarkingsLayer"></g>
+                </g>
+              </svg>
+              <!-- Static center brass pivot eyelet -->
+              <svg viewBox="-430 -430 860 860" class="w-full h-full overflow-visible absolute inset-0 pointer-events-none" aria-hidden="true">
+                <circle cx="0" cy="0" r="5.5" fill="#fbbf24" stroke="#18181b" stroke-width="1.6" />
+              </svg>
+            </div>
+          </div>
+        </div>
+
+        <!-- Toggles under wheel -->
+        <div class="w-full flex flex-wrap items-center justify-center gap-x-4 gap-y-1.5 mt-3 pt-3 border-t border-zinc-800 text-xs text-zinc-400">
+          <label class="inline-flex items-center gap-1.5 cursor-pointer font-medium text-zinc-300">
+            <input id="toggleSuggestions" type="checkbox" checked class="rounded border-zinc-600 bg-zinc-800 text-purple-500 focus:ring-purple-500" />
+            Show tiny overlay suggestions (maj7, m7, II(7)...)
+          </label>
+          <span class="text-[11px] text-zinc-500">Left-drag to spin · Scroll to zoom · Right-drag to pan</span>
+        </div>
+      </section>
+
+      <!-- Right: Key Details, Audition & Progressions -->
+      <section class="lg:col-span-5 flex flex-col gap-4">
+        <!-- Active Key Chords -->
+        <div class="bg-zinc-900/90 border border-zinc-800 rounded-3xl p-4 sm:p-5 shadow-xl">
+          <div class="flex items-start justify-between gap-2 mb-3">
+            <div class="min-w-0">
+              <div class="flex flex-wrap items-center gap-2">
+                <h2 id="panelKeyTitle" class="text-lg font-extrabold text-zinc-100">Key of C Major</h2>
+                <div id="keyEnhToggleGroup" class="inline-flex items-center rounded-full border border-zinc-700 bg-zinc-950/80 p-0.5">
+                  <button id="keyEnhLeftBtn" type="button" class="btn-chip px-2 py-0.5 rounded-full text-[10.5px] font-bold bg-purple-700 text-white">♭</button>
+                  <button id="keyEnhRightBtn" type="button" class="btn-chip px-2 py-0.5 rounded-full text-[10.5px] font-bold text-zinc-400 hover:text-zinc-100">♯</button>
+                </div>
+              </div>
+              <p id="panelKeySubtitle" class="text-xs text-zinc-400">0 sharps / flats · Relative minor: Am</p>
+            </div>
+            <button id="playScaleBtn" type="button" class="btn-chip shrink-0 px-3 py-1.5 rounded-full bg-purple-700 hover:bg-purple-600 text-white text-xs font-semibold shadow-sm">
+              ▶ Play I–vii°
+            </button>
+          </div>
+
+          <p class="text-[11px] font-semibold uppercase tracking-wider text-zinc-400 mb-2">Diatonic Chords</p>
+          <div id="diatonicGrid" class="grid grid-cols-2 gap-2"></div>
+
+          <!-- Secondary Dominants from II(7) / III(7) -->
+          <div class="mt-3.5 pt-3 border-t border-zinc-800">
+            <p class="text-[11px] font-semibold uppercase tracking-wider text-zinc-400 mb-2">Overlay Dominant Suggestions</p>
+            <div id="secDomGrid" class="grid grid-cols-2 gap-2"></div>
+          </div>
+        </div>
+
+        <!-- Selected Chord & Tiny Suggestions -->
+        <div class="bg-zinc-900/90 border border-zinc-800 rounded-3xl p-4 sm:p-5 shadow-xl">
+          <div class="flex items-center justify-between gap-2 mb-1.5">
+            <div>
+              <p class="text-[11px] font-semibold uppercase tracking-wider text-zinc-400">Selected Chord</p>
+              <h3 id="selectedChordTitle" class="text-base font-extrabold text-zinc-100">C <span class="text-purple-300 font-bold text-sm">(I)</span></h3>
+            </div>
+            <div class="flex items-center gap-2">
+              <div id="enharmonicToggleGroup" class="hidden inline-flex items-center rounded-full border border-zinc-700 bg-zinc-950/80 p-0.5">
+                <button id="enhLeftBtn" type="button" class="btn-chip px-2 py-0.5 rounded-full text-[10.5px] font-bold bg-purple-700 text-white">F°</button>
+                <button id="enhRightBtn" type="button" class="btn-chip px-2 py-0.5 rounded-full text-[10.5px] font-bold text-zinc-400 hover:text-zinc-100">E♯°</button>
+              </div>
+              <span id="selectedChordNotes" class="text-xs font-mono bg-zinc-950 border border-zinc-700 px-2.5 py-1 rounded-lg text-zinc-200">C · E · G</span>
+            </div>
+          </div>
+          <p class="text-xs text-zinc-400 mb-2.5">Tap any suggested extension to hear the voicing:</p>
+          <div id="extensionChips" class="flex flex-wrap gap-1.5"></div>
+        </div>
+
+      </section>
+    </main>
+
+    <!-- Full-Width Progression Builder & Sequencer -->
+    <section class="mt-5 bg-zinc-900/90 border border-zinc-800 rounded-3xl p-4 sm:p-5 shadow-xl">
+      <!-- Top Bar: Title + Tabs + Transport -->
+      <div class="flex flex-wrap items-center justify-between gap-3 pb-3 border-b border-zinc-800">
+        <div class="flex flex-wrap items-center gap-3">
+          <h2 class="text-base sm:text-lg font-extrabold text-zinc-100">Progression Builder &amp; Sequencer</h2>
+          <div class="inline-flex items-center rounded-full border border-zinc-700 bg-zinc-950/70 p-0.5">
+            <button id="seqTabPresetsBtn" type="button" class="btn-chip px-3 py-1 rounded-full text-xs font-semibold bg-purple-700 text-white shadow-sm">
+              Presets
+            </button>
+            <button id="seqTabBuilderBtn" type="button" class="btn-chip px-3 py-1 rounded-full text-xs font-semibold text-zinc-400 hover:text-zinc-100">
+              Builder
+            </button>
+          </div>
+        </div>
+
+        <!-- Transport Controls -->
+        <div class="flex flex-wrap items-center gap-2">
+          <div class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-zinc-950/80 border border-zinc-700/80">
+            <label for="seqBpmSlider" class="text-[11px] font-semibold text-zinc-400">BPM</label>
+            <input id="seqBpmSlider" type="range" min="60" max="180" value="100" class="w-16 sm:w-24 accent-purple-500" />
+            <input id="seqBpmInput" type="number" min="60" max="180" value="100" class="w-12 bg-zinc-900 border border-zinc-700 rounded-md px-1 py-0.5 text-[11px] font-mono text-center text-zinc-100" />
+          </div>
+
+          <button id="seqLoopBtn" type="button" class="btn-chip px-2.5 py-1.5 rounded-full text-xs font-semibold border border-zinc-700 bg-zinc-800 text-zinc-300 hover:bg-zinc-700">
+            Loop: Off
+          </button>
+          <button id="seqLockKeyBtn" type="button" class="btn-chip px-2.5 py-1.5 rounded-full text-xs font-semibold border border-zinc-700 bg-zinc-800 text-zinc-300 hover:bg-zinc-700">
+            Lock Key
+          </button>
+          <button id="seqPlayBtn" type="button" class="btn-chip px-3.5 py-1.5 rounded-full text-xs font-semibold bg-purple-700 hover:bg-purple-600 text-white shadow-sm">
+            ▶ Play
+          </button>
+          <button id="seqStopBtn" type="button" class="btn-chip px-3 py-1.5 rounded-full text-xs font-semibold border border-zinc-700 bg-zinc-800 text-zinc-200 hover:bg-zinc-700">
+            ■ Stop
+          </button>
+        </div>
+      </div>
+
+      <!-- Active Playback Banner -->
+      <div id="activeProgBar" class="hidden mt-3 px-3.5 py-2 rounded-xl bg-purple-950/70 border border-purple-700/60 text-xs font-semibold text-purple-200 flex flex-wrap items-center justify-between gap-2">
+        <span id="activeProgText">Playing...</span>
+        <button id="stopProgBtn" type="button" class="text-purple-300 hover:text-white underline text-[11px]">Stop</button>
+      </div>
+
+      <!-- Toast Notification (in-page, sandbox-safe) -->
+      <div id="seqToast" class="hidden mt-3 px-3.5 py-2 rounded-xl bg-emerald-950/70 border border-emerald-700/60 text-xs font-semibold text-emerald-200"></div>
+
+      <!-- TAB 1: Presets -->
+      <div id="seqPresetsPanel" class="mt-4">
+        <div class="flex flex-wrap items-center justify-between gap-2 mb-3">
+          <div id="seqCategoryPills" class="flex flex-wrap items-center gap-1.5"></div>
+          <span id="seqKeyStatusBadge" class="text-[11px] font-semibold text-zinc-400">Auto-transposing to C Major</span>
+        </div>
+        <div id="progressionList" class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2.5"></div>
+      </div>
+
+      <!-- TAB 2: Builder -->
+      <div id="seqBuilderPanel" class="hidden mt-4">
+        <!-- Builder Toolbar -->
+        <div class="flex flex-wrap items-center justify-between gap-2 mb-3">
+          <div class="flex flex-wrap items-center gap-1.5">
+            <span class="text-[11px] font-semibold uppercase tracking-wider text-zinc-400 mr-1">Voicing Style:</span>
+            <button id="voicingTriadsBtn" type="button" class="btn-chip px-2.5 py-1 rounded-full text-[11px] font-semibold border border-zinc-700 bg-zinc-800 text-zinc-200 hover:border-purple-400">Triads</button>
+            <button id="voicing7thsBtn" type="button" class="btn-chip px-2.5 py-1 rounded-full text-[11px] font-semibold border border-zinc-700 bg-zinc-800 text-zinc-200 hover:border-purple-400">7ths</button>
+            <button id="voicingJazzBtn" type="button" class="btn-chip px-2.5 py-1 rounded-full text-[11px] font-semibold border border-zinc-700 bg-zinc-800 text-zinc-200 hover:border-purple-400">Jazz Extensions</button>
+            <button id="voicingBluesBtn" type="button" class="btn-chip px-2.5 py-1 rounded-full text-[11px] font-semibold border border-zinc-700 bg-zinc-800 text-zinc-200 hover:border-purple-400">Blues 7ths</button>
+          </div>
+          <div class="flex flex-wrap items-center gap-1.5">
+            <button id="seqAddStepBtn" type="button" class="btn-chip px-3 py-1 rounded-full text-xs font-semibold bg-zinc-800 border border-zinc-600 text-zinc-100 hover:bg-zinc-700">+ Add Step</button>
+            <button id="seqSaveCustomBtn" type="button" class="btn-chip px-3 py-1 rounded-full text-xs font-semibold bg-emerald-800/80 border border-emerald-600/70 text-emerald-100 hover:bg-emerald-700">Save Custom</button>
+            <button id="seqCopyChordsBtn" type="button" class="btn-chip px-3 py-1 rounded-full text-xs font-semibold bg-zinc-800 border border-zinc-600 text-zinc-100 hover:bg-zinc-700">Copy Chords</button>
+            <button id="seqExportJsonBtn" type="button" class="btn-chip px-2.5 py-1 rounded-full text-[11px] font-semibold bg-zinc-800 border border-zinc-700 text-zinc-300 hover:bg-zinc-700">Export JSON</button>
+            <label class="btn-chip px-2.5 py-1 rounded-full text-[11px] font-semibold bg-zinc-800 border border-zinc-700 text-zinc-300 hover:bg-zinc-700 cursor-pointer">
+              Import JSON
+              <input id="seqImportJsonInput" type="file" accept=".json,application/json" class="hidden" />
+            </label>
+          </div>
+        </div>
+
+        <!-- Inline Save / Rename Prompt Row -->
+        <div id="seqSaveRow" class="hidden mb-3 flex flex-wrap items-center gap-2 p-2.5 rounded-2xl bg-zinc-950/80 border border-zinc-700">
+          <input id="seqCustomNameInput" type="text" maxlength="40" placeholder="Custom progression name..." class="flex-1 min-w-[180px] bg-zinc-900 border border-zinc-700 rounded-xl px-3 py-1.5 text-xs text-zinc-100 focus:outline-none focus:border-purple-400" />
+          <button id="seqConfirmSaveBtn" type="button" class="btn-chip px-3 py-1.5 rounded-xl text-xs font-semibold bg-purple-700 hover:bg-purple-600 text-white">Save</button>
+          <button id="seqCancelSaveBtn" type="button" class="btn-chip px-3 py-1.5 rounded-xl text-xs font-semibold bg-zinc-800 hover:bg-zinc-700 text-zinc-300">Cancel</button>
+        </div>
+
+        <!-- Builder Step Strip (horizontal wrap up to 16 steps) -->
+        <div id="seqBuilderStrip" class="grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-8 gap-2"></div>
+        <p class="mt-2.5 text-[11px] text-zinc-500 flex items-center justify-between flex-wrap gap-2">
+          <span id="seqBuilderMeta">4 / 16 steps</span>
+          <span>Click any step header to audition that chord instantly</span>
+        </p>
+      </div>
+    </section>
+  </div>
+
+  <script>
+    (() => {
+      // Wheel Color Themes (Pastel uses a refreshed layout; cards match wheel 1:1)
+      const WHEEL_PALETTES = {
+        // 12 evenly spaced 30°-apart hues rotated around the full 360° spectrum (zero duplicates)
+        pastel: {
+          colors: [
+            '#94e6d1',
+            '#94d1e6',
+            '#94a8e6',
+            '#a894e6',
+            '#d194e6',
+            '#e694d1',
+            '#e694a8',
+            '#e6a894',
+            '#e6d194',
+            '#d1e694',
+            '#a8e694',
+            '#94e6a8'
+          ],
+          text: '#141417',
+          sigText: '#1e293b'
+        },
+        // 12 evenly spaced 30°-apart vibrant jewel hues (shifted spectrum, zero duplicates)
+        solid: {
+          colors: [
+            '#d54515',
+            '#d5a515',
+            '#a5d515',
+            '#45d515',
+            '#15d545',
+            '#15d5a5',
+            '#15a5d5',
+            '#1545d5',
+            '#4515d5',
+            '#a515d5',
+            '#d515a5',
+            '#d51545'
+          ],
+          text: '#ffffff',
+          sigText: '#1e293b'
+        },
+        // Clean minimalist plain neutral wheel
+        plain: {
+          colors: [
+            '#f4f4f5', '#e4e4e7', '#f4f4f5', '#e4e4e7',
+            '#f4f4f5', '#e4e4e7', '#f4f4f5', '#e4e4e7',
+            '#f4f4f5', '#e4e4e7', '#f4f4f5', '#e4e4e7'
+          ],
+          text: '#18181b',
+          sigText: '#3f3f46'
+        }
+      };
+
+      function shadeHex(hex, amount) {
+        const clean = hex.replace('#', '');
+        const num = parseInt(clean, 16);
+        const r = Math.max(0, Math.min(255, Math.round(((num >> 16) & 255) * (1 - amount))));
+        const g = Math.max(0, Math.min(255, Math.round(((num >> 8)  & 255) * (1 - amount))));
+        const b = Math.max(0, Math.min(255, Math.round(( num        & 255) * (1 - amount))));
+        return '#' + ((1 << 24) + (r << 16) + (g << 8) + b).toString(16).slice(1);
+      }
+
+      function getWedgeColor(idx, ring = 'maj') {
+        const base = WHEEL_PALETTES[state.colorTheme].colors[mod12(idx)];
+        if (ring === 'maj') return base;
+        if (ring === 'min') return shadeHex(base, state.colorTheme === 'solid' ? 0.14 : 0.10);
+        return shadeHex(base, state.colorTheme === 'solid' ? 0.27 : 0.21);
+      }
+      function getWedgeTextColor() {
+        return WHEEL_PALETTES[state.colorTheme].text;
+      }
+
+      // Exact 12 wedges from The Chord Wheel cover (clockwise from 12 o'clock = C)
+      
+      const MAJOR_WHEEL = [
+        { idx: 0,  maj: 'C',     rootPc: 0,  color: '#fff770', dimLabel: 'B°',     dimPc: 11, sigType: 'none',  sigCount: 0, sigText: '0 sharps / flats', altSigText: '' },
+        { idx: 1,  maj: 'G',     rootPc: 7,  color: '#daf1a0', dimLabel: 'F♯°',    dimPc: 6,  sigType: 'sharp', sigCount: 1, sigText: '1 sharp (F♯)' },
+        { idx: 2,  maj: 'D',     rootPc: 2,  color: '#ccefd7', dimLabel: 'C♯°',    dimPc: 1,  sigType: 'sharp', sigCount: 2, sigText: '2 sharps (F♯ C♯)' },
+        { idx: 3,  maj: 'A',     rootPc: 9,  color: '#a8e3de', dimLabel: 'G♯°',    dimPc: 8,  sigType: 'sharp', sigCount: 3, sigText: '3 sharps' },
+        { idx: 4,  maj: 'E',     rootPc: 4,  color: '#a6e0ef', dimLabel: 'D♯°',    dimPc: 3,  sigType: 'sharp', sigCount: 4, sigText: '4 sharps', majSplit: ['F♭', 'E'] },
+        { idx: 5,  maj: 'C♭/B',  rootPc: 11, color: '#aeb9e4', dimLabel: 'B♭°/A♯°',dimPc: 10, sigType: 'both',  sigCount: 5, sigLabel: '7♭/5♯', sigText: '5 sharps / 7 flats' },
+        { idx: 6,  maj: 'G♭/F♯', rootPc: 6,  color: '#d4a7de', dimLabel: 'F°/E♯°', dimPc: 5,  sigType: 'both',  sigCount: 6, sigLabel: '6♭/6♯', sigText: '6 sharps / 6 flats' },
+        { idx: 7,  maj: 'D♭/C♯', rootPc: 1,  color: '#f0a6d4', dimLabel: 'C°/B♯°', dimPc: 0,  sigType: 'both',  sigCount: 7, sigLabel: '5♭/7♯', sigText: '5 flats / 7 sharps' },
+        { idx: 8,  maj: 'A♭/G♯', rootPc: 8,  color: '#f8b2b4', dimLabel: 'G°',     dimPc: 7,  sigType: 'flat',  sigCount: 4, sigText: '4 flats' },
+        { idx: 9,  maj: 'E♭',    rootPc: 3,  color: '#f9bc8f', dimLabel: 'D°',     dimPc: 2,  sigType: 'flat',  sigCount: 3, sigText: '3 flats' },
+        { idx: 10, maj: 'B♭',    rootPc: 10, color: '#fccb6c', dimLabel: 'A°',     dimPc: 9,  sigType: 'flat',  sigCount: 2, sigText: '2 flats' },
+        { idx: 11, maj: 'F',     rootPc: 5,  color: '#fce962', dimLabel: 'E°',     dimPc: 4,  sigType: 'flat',  sigCount: 1, sigText: '1 flat (B♭)' }
+      ];
+
+      // Exact 24 minor half-wedges (each 15° wide) around the wheel
+      // Slot k sits from angle (k*15 - 105)° to (k*15 - 90)°
+      // So k=0 is left half of C (Em = iii of C), k=1 is right half of C (Am = vi of C), k=23 is right half of F (Dm = ii of C)!
+      const MINOR_24 = [
+        { k: 0,  label: 'Em',      rootPc: 4,  colorIdx: 0 },
+        { k: 1,  label: 'Am',      rootPc: 9,  colorIdx: 0 },
+        { k: 2,  label: 'Bm',      rootPc: 11, colorIdx: 1 },
+        { k: 3,  label: 'Em',      rootPc: 4,  colorIdx: 1 },
+        { k: 4,  label: 'F♯m',     rootPc: 6,  colorIdx: 2 },
+        { k: 5,  label: 'Bm',      rootPc: 11, colorIdx: 2 },
+        { k: 6,  label: 'C♯m',     rootPc: 1,  colorIdx: 3 },
+        { k: 7,  label: 'F♯m',     rootPc: 6,  colorIdx: 3 },
+        { k: 8,  label: 'G♯m',     rootPc: 8,  colorIdx: 4 },
+        { k: 9,  label: 'D♭m/C♯m', rootPc: 1,  colorIdx: 4, split: ['D♭m', 'C♯m'] },
+        { k: 10, label: 'E♭m/D♯m', rootPc: 3,  colorIdx: 5 },
+        { k: 11, label: 'A♭m/G♯m', rootPc: 8,  colorIdx: 5 },
+        { k: 12, label: 'B♭m/A♯m', rootPc: 10, colorIdx: 6 },
+        { k: 13, label: 'E♭m/D♯m', rootPc: 3,  colorIdx: 6 },
+        { k: 14, label: 'Fm/E♯m',  rootPc: 5,  colorIdx: 7 },
+        { k: 15, label: 'B♭m/A♯m', rootPc: 10, colorIdx: 7 },
+        { k: 16, label: 'Cm/B♯m',  rootPc: 0,  colorIdx: 8 },
+        { k: 17, label: 'Fm',      rootPc: 5,  colorIdx: 8 },
+        { k: 18, label: 'Gm',      rootPc: 7,  colorIdx: 9 },
+        { k: 19, label: 'Cm',      rootPc: 0,  colorIdx: 9 },
+        { k: 20, label: 'Dm',      rootPc: 2,  colorIdx: 10 },
+        { k: 21, label: 'Gm',      rootPc: 7,  colorIdx: 10 },
+        { k: 22, label: 'Am',      rootPc: 9,  colorIdx: 11 },
+        { k: 23, label: 'Dm',      rootPc: 2,  colorIdx: 11 }
+      ];
+
+      // Diatonic cutout definitions 
+      const DIATONIC_SLOTS = [
+        { degree: 1, roman: 'I',    minorRoman: '♭III', ring: 'maj', majOff: 0,  label: 'Tonic',      hint: 'maj7, maj9, maj11, 6', quality: 'maj', exts: ['maj', 'maj7', 'maj9', 'maj11', '6'] },
+        { degree: 2, roman: 'ii',   minorRoman: 'iv',   ring: 'min', minOff: -1, label: 'Supertonic', hint: 'm7, m9, m11',          quality: 'min', exts: ['min', 'm7', 'm9', 'm11'] },
+        { degree: 3, roman: 'iii',  minorRoman: 'v',    ring: 'min', minOff: 0,  label: 'Mediant',    hint: 'm7, m11',              quality: 'min', exts: ['min', 'm7', 'm11'] },
+        { degree: 4, roman: 'IV',   minorRoman: '♭VI',  ring: 'maj', majOff: -1, label: 'Subdom.',    hint: 'maj7, maj9, maj11, 6', quality: 'maj', exts: ['maj', 'maj7', 'maj9', 'maj11', '6'] },
+        { degree: 5, roman: 'V',    minorRoman: '♭VII', ring: 'maj', majOff: 1,  label: 'Dominant',   hint: '7, 9, 11, sus4, 13',   quality: 'maj', exts: ['maj', '7', '9', '11', 'sus4', '13'] },
+        { degree: 6, roman: 'vi',   minorRoman: 'i',    ring: 'min', minOff: 1,  label: 'Rel. Minor', hint: 'm7, m9, m11',          quality: 'min', exts: ['min', 'm7', 'm9', 'm11'] },
+        { degree: 7, roman: 'vii°', minorRoman: 'ii°',  ring: 'dim', majOff: 0,  label: 'Leading',    hint: 'm7♭5 (ø)',             quality: 'dim', exts: ['dim', 'm7b5', 'dim7'] }
+      ];
+
+      const PROGRESSIONS = [
+        { name: 'Classic Pop',     numerals: ['I', 'V', 'vi', 'IV'], degrees: [1, 5, 6, 4] },
+        { name: 'Three-Chord',     numerals: ['I', 'IV', 'V', 'I'],  degrees: [1, 4, 5, 1] },
+        { name: 'Jazz Turnaround', numerals: ['ii', 'V', 'I', 'vi'], degrees: [2, 5, 1, 6] },
+        { name: 'Classic Blues',   numerals: ['I', 'IV', 'I', 'V', 'IV', 'I'], degrees: [1, 4, 1, 5, 4, 1] }
+      ];
+
+      const CHORD_INTERVALS = {
+        maj:   [0, 4, 7],
+        min:   [0, 3, 7],
+        dim:   [0, 3, 6],
+        maj7:  [0, 4, 7, 11],
+        maj9:  [0, 4, 7, 11, 14],
+        maj11: [0, 4, 7, 11, 14, 17],
+        '6':   [0, 4, 7, 9],
+        m7:    [0, 3, 7, 10],
+        m9:    [0, 3, 7, 10, 14],
+        m11:   [0, 3, 7, 10, 14, 17],
+        '7':   [0, 4, 7, 10],
+        '9':   [0, 4, 7, 10, 14],
+        '11':  [0, 4, 7, 10, 14, 17],
+        '13':  [0, 4, 7, 10, 21],
+        sus4:  [0, 5, 7],
+        m7b5:  [0, 3, 6, 10],
+        dim7:  [0, 3, 6, 9]
+      };
+
+      const EXT_SUFFIX = {
+        maj: '', min: '', dim: '',
+        maj7: 'maj7', maj9: 'maj9', maj11: 'maj11', '6': '6',
+        m7: 'm7', m9: 'm9', m11: 'm11',
+        '7': '7', '9': '9', '11': '11', '13': '13', sus4: 'sus4',
+        m7b5: 'm7♭5', dim7: '°7'
+      };
+
+      const NOTE_SHARP = ['C', 'C♯', 'D', 'D♯', 'E', 'F', 'F♯', 'G', 'G♯', 'A', 'A♯', 'B'];
+      const NOTE_FLAT  = ['C', 'D♭', 'D', 'E♭', 'E', 'F', 'G♭', 'G', 'A♭', 'A', 'B♭', 'B'];
+
+      // Radii matching the physical cover proportions
+      const R_SIG_IN  = 146;
+      const R_MAJ_OUT = 222;
+      const R_MIN_OUT = 300;
+      const R_DIM_OUT = 374;
+
+      const DEFAULT_ACCENT_HEX = '#7e22ce';
+      const ACCENT_STORAGE_KEY = 'chordWheelAccentHex';
+      let currentAccentMap = {
+        50:  [250, 245, 255],
+        100: [243, 232, 255],
+        200: [233, 213, 255],
+        300: [216, 180, 254],
+        400: [192, 132, 252],
+        500: [168, 85, 247],
+        600: [147, 51, 234],
+        700: [126, 34, 206],
+        800: [107, 33, 168],
+        900: [88, 28, 135],
+        950: [59, 7, 100]
+      };
+
+      function hexToHsl(hex) {
+        const clean = hex.replace('#', '');
+        const n = parseInt(clean.length === 3 ? clean.split('').map(c => c + c).join('') : clean, 16);
+        const r = ((n >> 16) & 255) / 255;
+        const g = ((n >> 8) & 255) / 255;
+        const b = (n & 255) / 255;
+        const max = Math.max(r, g, b), min = Math.min(r, g, b);
+        let h = 0, s = 0;
+        const l = (max + min) / 2;
+        if (max !== min) {
+          const d = max - min;
+          s = l > 0.5 ? d / (2 - max - min) : d / (max + min);
+          switch (max) {
+            case r: h = ((g - b) / d + (g < b ? 6 : 0)) / 6; break;
+            case g: h = ((b - r) / d + 2) / 6; break;
+            default: h = ((r - g) / d + 4) / 6;
+          }
+        }
+        return [h * 360, s * 100, l * 100];
+      }
+
+      function hslToRgbArr(h, s, l) {
+        const hh = ((h % 360) + 360) % 360;
+        const ss = Math.max(0, Math.min(100, s)) / 100;
+        const ll = Math.max(0, Math.min(100, l)) / 100;
+        const c = (1 - Math.abs(2 * ll - 1)) * ss;
+        const x = c * (1 - Math.abs((hh / 60) % 2 - 1));
+        const m = ll - c / 2;
+        let r = 0, g = 0, b = 0;
+        if (hh < 60) { r = c; g = x; }
+        else if (hh < 120) { r = x; g = c; }
+        else if (hh < 180) { g = c; b = x; }
+        else if (hh < 240) { g = x; b = c; }
+        else if (hh < 300) { r = x; b = c; }
+        else { r = c; b = x; }
+        return [Math.round((r + m) * 255), Math.round((g + m) * 255), Math.round((b + m) * 255)];
+      }
+
+      function rgbToHex(rgb) {
+        return '#' + rgb.map(v => v.toString(16).padStart(2, '0')).join('');
+      }
+
+      function accentRgba(shade, alpha) {
+        const rgb = currentAccentMap[shade] || currentAccentMap[700];
+        return `rgba(${rgb[0]}, ${rgb[1]}, ${rgb[2]}, ${alpha})`;
+      }
+
+      function accentHex(shade) {
+        return rgbToHex(currentAccentMap[shade] || currentAccentMap[700]);
+      }
+
+      function buildAccentScale(hex) {
+        const [h, s] = hexToHsl(hex);
+        const satBase = Math.max(12, Math.min(92, s));
+        const stops = {
+          50:  [Math.min(100, satBase * 0.95), 97],
+          100: [Math.min(100, satBase * 0.95), 92],
+          200: [Math.min(100, satBase * 0.92), 84],
+          300: [Math.min(100, satBase * 0.90), 74],
+          400: [Math.min(100, satBase * 0.90), 62],
+          500: [satBase, 52],
+          600: [satBase, 45],
+          700: [satBase, 39],
+          800: [Math.max(10, satBase * 0.92), 32],
+          900: [Math.max(10, satBase * 0.85), 24],
+          950: [Math.max(10, satBase * 0.82), 14]
+        };
+        const out = {};
+        Object.keys(stops).forEach(k => {
+          out[k] = hslToRgbArr(h, stops[k][0], stops[k][1]);
+        });
+        return { map: out, glow: rgbToHex(hslToRgbArr(h, Math.min(35, satBase * 0.35), 13)) };
+      }
+
+      function applyAccentColor(hex, save = true, redraw = true) {
+        if (!/^#[0-9a-fA-F]{6}$/.test(hex)) return;
+        const root = document.documentElement.style;
+        const isDefault = hex.toLowerCase() === DEFAULT_ACCENT_HEX;
+        if (isDefault) {
+          currentAccentMap = {
+            50:  [250, 245, 255],
+            100: [243, 232, 255],
+            200: [233, 213, 255],
+            300: [216, 180, 254],
+            400: [192, 132, 252],
+            500: [168, 85, 247],
+            600: [147, 51, 234],
+            700: [126, 34, 206],
+            800: [107, 33, 168],
+            900: [88, 28, 135],
+            950: [59, 7, 100]
+          };
+          root.setProperty('--accent-bg-glow', '#1f1b24');
+        } else {
+          const built = buildAccentScale(hex);
+          currentAccentMap = built.map;
+          root.setProperty('--accent-bg-glow', built.glow);
+        }
+        Object.keys(currentAccentMap).forEach(k => {
+          const rgb = currentAccentMap[k];
+          root.setProperty(`--accent-${k}`, `${rgb[0]} ${rgb[1]} ${rgb[2]}`);
+        });
+        const picker = document.getElementById('accentColorPicker');
+        if (picker && picker.value.toLowerCase() !== hex.toLowerCase()) picker.value = hex;
+        if (save) {
+          try { localStorage.setItem(ACCENT_STORAGE_KEY, hex); } catch (_) {}
+        }
+        if (redraw && typeof renderOverlay === 'function') {
+          renderOverlay();
+        }
+      }
+
+      const state = {
+        wheelIdx: 0,
+        visualAngle: 0,
+        mode: 'major',
+        overlayStyle: 'tinted', // 'frosted' | 'tinted' | 'clear'
+        colorTheme: 'pastel',   // 'pastel' | 'solid' | 'plain'
+        zoom: 1,
+        panX: 0,
+        panY: 0,
+        showSuggestions: true,
+        soundOn: true,
+        instrument: 'piano',
+        selectedRoman: 'I',
+        selectedExt: 'maj',
+        enharmonicSide: {},
+        keyEnhSide: 1,
+        playingTimers: [],
+        isPlaying: false,
+        activeProg: null,
+        activeProgStep: 0
+      };
+
+      // Helpers
+      const mod12 = n => ((n % 12) + 12) % 12;
+      const mod24 = n => ((n % 24) + 24) % 24;
+
+      function polar(r, deg) {
+        const rad = (deg * Math.PI) / 180;
+        return { x: r * Math.cos(rad), y: r * Math.sin(rad) };
+      }
+
+      function wedgePath(rIn, rOut, a0, a1) {
+        const p1 = polar(rOut, a0);
+        const p2 = polar(rOut, a1);
+        const p3 = polar(rIn, a1);
+        const p4 = polar(rIn, a0);
+        const large = (a1 - a0) > 180 ? 1 : 0;
+        return `M ${p1.x.toFixed(2)} ${p1.y.toFixed(2)} A ${rOut} ${rOut} 0 ${large} 1 ${p2.x.toFixed(2)} ${p2.y.toFixed(2)} L ${p3.x.toFixed(2)} ${p3.y.toFixed(2)} A ${rIn} ${rIn} 0 ${large} 0 ${p4.x.toFixed(2)} ${p4.y.toFixed(2)} Z`;
+      }
+
+      function svgEl(tag, attrs = {}) {
+        const el = document.createElementNS('http://www.w3.org/2000/svg', tag);
+        for (const [k, v] of Object.entries(attrs)) el.setAttribute(k, v);
+        return el;
+      }
+
+      function formatChordName(base, ext) {
+        if (ext === 'maj' || ext === 'min' || ext === 'dim') return base;
+        if (ext === 'm7' || ext === 'm9' || ext === 'm11' || ext === 'm7b5' || ext === 'dim7') {
+          if (base.includes('/')) {
+            return base.split('/').map(p => p.replace(/m$|°$/, '') + EXT_SUFFIX[ext]).join('/');
+          }
+          return base.replace(/m$|°$/, '') + EXT_SUFFIX[ext];
+        }
+        return base + EXT_SUFFIX[ext];
+      }
+
+      function useFlatSpellingForCurrentKey() {
+        return state.keyEnhSide === 0;
+      }
+
+      function applyKeyEnhSide(side) {
+        state.keyEnhSide = side;
+        // Sync all currently active slash-pair chords in this key so every panel updates together
+        const majEntry = MAJOR_WHEEL[state.wheelIdx];
+        if (getSplitPairForEntry(majEntry)) state.enharmonicSide[majEntry.maj] = side;
+        DIATONIC_SLOTS.forEach(sl => {
+          const ch = getSlotChord(sl);
+          if (ch.splitPair) state.enharmonicSide[ch.name] = side;
+        });
+        playTick();
+        renderPanels();
+      }
+
+      function getNotesString(rootPc, ext) {
+        const names = useFlatSpellingForCurrentKey() ? NOTE_FLAT : NOTE_SHARP;
+        return (CHORD_INTERVALS[ext] || CHORD_INTERVALS.maj).map(s => names[mod12(rootPc + s)]).join(' · ');
+      }
+
+      // Rich Offline Web Audio Acoustic Grand Piano Engine
+      let audioCtx = null;
+      let hammerNoiseBuffer = null;
+
+      function ensureAudio() {
+        if (!state.soundOn) return null;
+        if (!audioCtx) {
+          const AC = window.AudioContext || window.webkitAudioContext;
+          if (AC) audioCtx = new AC();
+        }
+        if (audioCtx && audioCtx.state === 'suspended') audioCtx.resume().catch(() => {});
+        if (audioCtx && !hammerNoiseBuffer) {
+          const len = Math.floor(audioCtx.sampleRate * 0.04);
+          hammerNoiseBuffer = audioCtx.createBuffer(1, len, audioCtx.sampleRate);
+          const data = hammerNoiseBuffer.getChannelData(0);
+          for (let i = 0; i < len; i++) {
+            data[i] = (Math.random() * 2 - 1) * Math.exp(-i / (len * 0.22));
+          }
+        }
+        return audioCtx;
+      }
+
+      function playTick() {
+        const ctx = ensureAudio();
+        if (!ctx) return;
+        const now = ctx.currentTime;
+        const osc = ctx.createOscillator();
+        const g = ctx.createGain();
+        osc.type = 'triangle';
+        osc.frequency.setValueAtTime(540, now);
+        osc.frequency.exponentialRampToValueAtTime(200, now + 0.03);
+        g.gain.setValueAtTime(0.035, now);
+        g.gain.exponentialRampToValueAtTime(0.001, now + 0.035);
+        osc.connect(g);
+        g.connect(ctx.destination);
+        osc.start(now);
+        osc.stop(now + 0.04);
+      }
+
+      function playPianoNote(ctx, midi, startTime, duration, velocity) {
+        const freq = 440 * Math.pow(2, (midi - 69) / 12);
+        // Authentic pitch-dependent decay (lower notes ring longer)
+        const ringTime = duration * (midi < 55 ? 1.45 : midi > 67 ? 0.95 : 1.18);
+
+        const noteGain = ctx.createGain();
+        noteGain.gain.setValueAtTime(0.0001, startTime);
+        noteGain.gain.linearRampToValueAtTime(velocity, startTime + 0.006);
+        noteGain.gain.exponentialRampToValueAtTime(velocity * 0.52, startTime + 0.09);
+        noteGain.gain.exponentialRampToValueAtTime(0.0006, startTime + ringTime + 0.35);
+
+        // Warm dynamic lowpass filter: bright strike -> mellow sustain
+        const lp = ctx.createBiquadFilter();
+        lp.type = 'lowpass';
+        const peakCutoff = Math.min(5200, freq * 7.5);
+        const warmCutoff = Math.min(1800, freq * 2.4);
+        lp.frequency.setValueAtTime(peakCutoff, startTime);
+        lp.frequency.exponentialRampToValueAtTime(Math.max(380, warmCutoff), startTime + Math.min(0.65, ringTime));
+        lp.Q.value = 0.7;
+
+        // Slight acoustic inharmonicity factor for piano string timbre
+        const B = 0.00038;
+        const partials = [
+          { n: 1, amp: 0.62, type: 'triangle', detune: -1.6 },
+          { n: 1, amp: 0.48, type: 'sine',     detune:  1.6 },
+          { n: 2, amp: 0.28, type: 'sine',     detune:  0.4 },
+          { n: 3, amp: 0.14, type: 'sine',     detune: -0.5 },
+          { n: 4, amp: 0.07, type: 'sine',     detune:  0.8 },
+          { n: 5, amp: 0.03, type: 'sine',     detune: -0.3 }
+        ];
+
+        partials.forEach(p => {
+          const osc = ctx.createOscillator();
+          const pg = ctx.createGain();
+          const partialFreq = freq * p.n * Math.sqrt(1 + B * p.n * p.n);
+          if (partialFreq > ctx.sampleRate * 0.42) return;
+          osc.type = p.type;
+          osc.frequency.setValueAtTime(partialFreq, startTime);
+          osc.detune.value = p.detune;
+          pg.gain.setValueAtTime(p.amp, startTime);
+          // Higher harmonics die faster like real struck strings
+          if (p.n >= 2) {
+            pg.gain.exponentialRampToValueAtTime(0.0008, startTime + Math.max(0.18, ringTime / (p.n * 0.9)));
+          }
+          osc.connect(pg);
+          pg.connect(lp);
+          osc.start(startTime);
+          osc.stop(startTime + ringTime + 0.42);
+        });
+
+        // Subtle felt-hammer key strike transient
+        if (hammerNoiseBuffer) {
+          const noise = ctx.createBufferSource();
+          noise.buffer = hammerNoiseBuffer;
+          const bp = ctx.createBiquadFilter();
+          bp.type = 'bandpass';
+          bp.frequency.value = Math.min(3400, freq * 3.2);
+          bp.Q.value = 1.4;
+          const ng = ctx.createGain();
+          ng.gain.setValueAtTime(velocity * 0.16, startTime);
+          ng.gain.exponentialRampToValueAtTime(0.0005, startTime + 0.032);
+          noise.connect(bp);
+          bp.connect(ng);
+          ng.connect(noteGain);
+          noise.start(startTime);
+        }
+
+        lp.connect(noteGain);
+        noteGain.connect(ctx.destination);
+      }
+
+      // Real Sampled Salamander Grand Piano via Tone.Sampler (preloaded automatically)
+      let realPiano = null;
+      let realPianoReady = false;
+
+      function setPianoBadge(kind, text) {
+        const dot = document.getElementById('pianoStatusDot');
+        const txt = document.getElementById('pianoStatusText');
+        if (!dot || !txt) return;
+        txt.textContent = text;
+        if (state.instrument !== 'piano') return;
+        dot.className = 'w-1.5 h-1.5 rounded-full shrink-0 ' + (
+          kind === 'ready' ? 'bg-emerald-400' :
+          kind === 'loading' ? 'bg-amber-400 animate-pulse' :
+          'bg-zinc-400'
+        );
+      }
+
+      function initSalamanderPiano() {
+        if (typeof window.Tone === 'undefined' || !window.Tone.Sampler) {
+          setPianoBadge('fallback', 'Built-in Piano');
+          return;
+        }
+        try {
+          realPiano = new window.Tone.Sampler({
+            urls: {
+              C2: 'C2.mp3', 'D#2': 'Ds2.mp3', 'F#2': 'Fs2.mp3', A2: 'A2.mp3',
+              C3: 'C3.mp3', 'D#3': 'Ds3.mp3', 'F#3': 'Fs3.mp3', A3: 'A3.mp3',
+              C4: 'C4.mp3', 'D#4': 'Ds4.mp3', 'F#4': 'Fs4.mp3', A4: 'A4.mp3',
+              C5: 'C5.mp3', 'D#5': 'Ds5.mp3', 'F#5': 'Fs5.mp3', A5: 'A5.mp3'
+            },
+            release: 1.2,
+            baseUrl: 'https://tonejs.github.io/audio/salamander/',
+            onload: () => {
+              realPianoReady = true;
+              setPianoBadge('ready', 'Grand Piano');
+            },
+            onerror: () => {
+              realPianoReady = false;
+              setPianoBadge('fallback', 'Built-in Piano');
+            }
+          }).toDestination();
+          realPiano.volume.value = -4;
+          // If samples haven't loaded after 8s (e.g. offline/blocked preview), label clearly
+          setTimeout(() => {
+            if (!realPianoReady) setPianoBadge('fallback', 'Built-in Piano');
+          }, 8000);
+        } catch (_) {
+          setPianoBadge('fallback', 'Built-in Piano');
+        }
+      }
+
+      initSalamanderPiano();
+
+      function midiToToneNote(midi) {
+        const names = ['C', 'C#', 'D', 'D#', 'E', 'F', 'F#', 'G', 'G#', 'A', 'A#', 'B'];
+        const oct = Math.floor(midi / 12) - 1;
+        return names[midi % 12] + oct;
+      }
+
+      function playChord(rootPc, ext = 'maj', duration = 1.15, octaveShift = 0) {
+        if (!state.soundOn) return;
+        const intervals = CHORD_INTERVALS[ext] || CHORD_INTERVALS.maj;
+        const clampedShift = Math.max(-1, Math.min(1, Number(octaveShift) || 0));
+        const majEntry = MAJOR_WHEEL[state.wheelIdx];
+        const tonicPc = isMinorActive() ? (majEntry.rootPc + 9) % 12 : majEntry.rootPc;
+        const tonicMidi = 48 + (tonicPc >= 9 ? tonicPc - 12 : tonicPc);
+        const upSemi = (rootPc - tonicPc + 12) % 12;
+        const baseMidi = tonicMidi + upSemi + clampedShift * 12;
+
+        if (state.instrument === 'piano') {
+          // Use real recorded Salamander Grand Piano samples whenever loaded!
+          if (realPianoReady && realPiano && typeof window.Tone !== 'undefined') {
+            try {
+              window.Tone.start().catch(() => {});
+              const now = window.Tone.now();
+              intervals.forEach((semi, i) => {
+                const note = midiToToneNote(baseMidi + semi);
+                realPiano.triggerAttackRelease(note, duration + 0.35, now + i * 0.018, 0.78);
+              });
+              return;
+            } catch (_) {}
+          }
+          const ctx = ensureAudio();
+          if (!ctx) return;
+          const now = ctx.currentTime;
+          const noteVel = 0.24 / Math.pow(intervals.length, 0.35);
+          intervals.forEach((semi, i) => {
+            playPianoNote(ctx, baseMidi + semi, now + i * 0.016, duration, noteVel);
+          });
+          return;
+        }
+
+        const ctx = ensureAudio();
+        if (!ctx) return;
+        const now = ctx.currentTime;
+
+        if (state.instrument === 'guitar') {
+          // Physical-modeling Karplus-Strong Acoustic Guitar (clean, dry, realistic pluck + woody body)
+          const sr = ctx.sampleRate;
+          const vel = 0.42 / Math.pow(intervals.length, 0.42);
+          const strumGap = 0.022;
+          const releaseTail = 0.11;
+
+          // Shared subtle wooden body filter so notes sit naturally together without masking harmony
+          const bodyPeak = ctx.createBiquadFilter();
+          bodyPeak.type = 'peaking';
+          bodyPeak.frequency.value = 195;
+          bodyPeak.Q.value = 1.4;
+          bodyPeak.gain.value = 3.2;
+
+          const bodyLp = ctx.createBiquadFilter();
+          bodyLp.type = 'lowpass';
+          bodyLp.frequency.value = 3600;
+          bodyLp.Q.value = 0.65;
+
+          bodyPeak.connect(bodyLp);
+          bodyLp.connect(ctx.destination);
+
+          intervals.forEach((semi, i) => {
+            const midi = baseMidi + semi;
+            const freq = 440 * Math.pow(2, (midi - 69) / 12);
+            const t0 = now + i * strumGap;
+            const playDur = Math.max(0.28, duration);
+            const totalSamples = Math.ceil(sr * (playDur + releaseTail + 0.04));
+            const period = sr / freq;
+            const N = Math.max(2, Math.floor(period));
+
+            const buffer = ctx.createBuffer(1, totalSamples, sr);
+            const data = buffer.getChannelData(0);
+
+            // Softly shaped noise burst simulating a warm finger/pick pluck
+            let prev = 0;
+            for (let n = 0; n < N; n++) {
+              const raw = Math.random() * 2 - 1;
+              // One-pole smoothing removes harsh metallic hiss
+              prev = prev * 0.48 + raw * 0.52;
+              const pluckEnv = Math.sin((Math.PI * n) / N);
+              data[n] = prev * (0.45 + 0.55 * pluckEnv);
+            }
+
+            // Frequency-dependent damping so low strings stay warm and high strings stay natural
+            const damping = Math.max(0.992, Math.min(0.9972, 0.9974 - (freq - 82) * 0.000008));
+            let frac = 0;
+            const alpha = (1 - (period - N)) / (1 + (period - N));
+            for (let n = N; n < totalSamples; n++) {
+              const a = data[n - N];
+              const b = (n - N - 1 >= 0) ? data[n - N - 1] : data[N - 1];
+              const filtered = damping * 0.5 * (a + b);
+              // Subtle first-order all-pass fractional delay for accurate tuning on higher notes
+              const out = alpha * filtered + frac;
+              frac = filtered - alpha * out;
+              data[n] = out;
+            }
+
+            const src = ctx.createBufferSource();
+            src.buffer = buffer;
+
+            const gain = ctx.createGain();
+            gain.gain.setValueAtTime(vel, t0);
+            gain.gain.setValueAtTime(vel, t0 + Math.max(0.08, playDur - 0.04));
+            gain.gain.linearRampToValueAtTime(0.0001, t0 + playDur + releaseTail);
+
+            src.connect(gain);
+            gain.connect(bodyPeak);
+            src.start(t0);
+            src.stop(t0 + playDur + releaseTail + 0.02);
+          });
+          return;
+        }
+
+        if (state.instrument === 'organ') {
+          // Clean, dry drawbar organ (zero wobble or reverb tail — steady pitch for clear chord voicing)
+          const vel = 0.16 / Math.sqrt(intervals.length);
+          const stopAt = now + duration + 0.07;
+
+          intervals.forEach(semi => {
+            const midi = baseMidi + semi;
+            const freq = 440 * Math.pow(2, (midi - 69) / 12);
+            const gain = ctx.createGain();
+            gain.gain.setValueAtTime(0.0001, now);
+            gain.gain.linearRampToValueAtTime(vel, now + 0.012);
+            gain.gain.setValueAtTime(vel, now + Math.max(0.06, duration - 0.03));
+            gain.gain.linearRampToValueAtTime(0.0001, stopAt);
+
+            const drawbars = [
+              { mult: 1, amp: 0.72 },
+              { mult: 2, amp: 0.28 },
+              { mult: 3, amp: 0.14 },
+              { mult: 4, amp: 0.06 }
+            ];
+            drawbars.forEach(db => {
+              const osc = ctx.createOscillator();
+              osc.type = 'sine';
+              osc.frequency.setValueAtTime(freq * db.mult, now);
+              const og = ctx.createGain();
+              og.gain.value = db.amp;
+              osc.connect(og);
+              og.connect(gain);
+              osc.start(now);
+              osc.stop(stopAt + 0.02);
+            });
+            gain.connect(ctx.destination);
+          });
+          return;
+        }
+
+        // Clean Strings (dry, un-detuned bowed tone — crisp attack and tight stop with no chorus or tail)
+        const vel = 0.19 / Math.pow(intervals.length, 0.45);
+        const attack = Math.min(0.045, duration * 0.15);
+        const stopAt = now + duration + 0.08;
+        intervals.forEach(semi => {
+          const midi = baseMidi + semi;
+          const freq = 440 * Math.pow(2, (midi - 69) / 12);
+          const gain = ctx.createGain();
+          gain.gain.setValueAtTime(0.0001, now);
+          gain.gain.linearRampToValueAtTime(vel, now + attack);
+          gain.gain.setValueAtTime(vel * 0.92, now + Math.max(attack + 0.02, duration - 0.03));
+          gain.gain.linearRampToValueAtTime(0.0001, stopAt);
+
+          const lp = ctx.createBiquadFilter();
+          lp.type = 'lowpass';
+          lp.frequency.setValueAtTime(Math.min(2400, freq * 5.0), now);
+          lp.Q.value = 0.55;
+
+          const o1 = ctx.createOscillator();
+          const o2 = ctx.createOscillator();
+          o1.type = 'triangle';
+          o2.type = 'sawtooth';
+          o1.frequency.setValueAtTime(freq, now);
+          o2.frequency.setValueAtTime(freq, now);
+          const g1 = ctx.createGain(); g1.gain.value = 0.58;
+          const g2 = ctx.createGain(); g2.gain.value = 0.24;
+
+          o1.connect(g1); g1.connect(lp);
+          o2.connect(g2); g2.connect(lp);
+          lp.connect(gain);
+          gain.connect(ctx.destination);
+          o1.start(now); o2.start(now);
+          o1.stop(stopAt + 0.02); o2.stop(stopAt + 0.02);
+        });
+      }
+
+      // Draw signature sharp/flat cluster inside white inner circle
+      function renderSignatureGlyph(layer, entry, angleDeg) {
+        if (entry.sigType === 'none') return;
+        const center = polar(120, angleDeg);
+        if (entry.sigType === 'both') {
+          const t = svgEl('text', {
+            x: center.x.toFixed(1),
+            y: (center.y + 4).toFixed(1),
+            'text-anchor': 'middle',
+            'font-size': 11,
+            'font-weight': 700,
+            fill: '#334155',
+            class: 'pointer-events-none'
+          });
+          t.textContent = entry.sigLabel;
+          layer.appendChild(t);
+          return;
+        }
+        const sym = entry.sigType === 'sharp' ? '♯' : '♭';
+        const offsets = {
+          1: [[0, 0]],
+          2: [[-5, -2], [5, 3]],
+          3: [[-8, 0], [0, -5], [8, 3]],
+          4: [[-10, 2], [-3, -4], [4, 4], [11, -2]]
+        }[entry.sigCount] || [[0, 0]];
+
+        const g = svgEl('g', { transform: `translate(${center.x.toFixed(1)}, ${center.y.toFixed(1)})`, class: 'pointer-events-none' });
+        offsets.forEach(([ox, oy]) => {
+          const t = svgEl('text', {
+            x: ox, y: oy + 4,
+            'text-anchor': 'middle',
+            'font-size': 14,
+            'font-weight': 700,
+            fill: '#334155'
+          });
+          t.textContent = sym;
+          g.appendChild(t);
+        });
+        layer.appendChild(g);
+      }
+
+      function addStackedOrSingleLabel(parent, x, y, label, baseSize, weight, fill) {
+        if (label.includes('/')) {
+          const [a, b] = label.split('/');
+          const g = svgEl('g', { class: 'pointer-events-none' });
+          const t1 = svgEl('text', {
+            x: (x - 10).toFixed(1), y: (y - 3).toFixed(1),
+            'text-anchor': 'middle', 'font-size': (baseSize * 0.68).toFixed(1), 'font-weight': weight, fill
+          });
+          t1.textContent = a;
+          const sl = svgEl('text', {
+            x: x.toFixed(1), y: (y + 3).toFixed(1),
+            'text-anchor': 'middle', 'font-size': (baseSize * 0.72).toFixed(1), 'font-weight': 500, fill: '#4b5563'
+          });
+          sl.textContent = '/';
+          const t2 = svgEl('text', {
+            x: (x + 11).toFixed(1), y: (y + 10).toFixed(1),
+            'text-anchor': 'middle', 'font-size': (baseSize * 0.68).toFixed(1), 'font-weight': weight, fill
+          });
+          t2.textContent = b;
+          g.appendChild(t1); g.appendChild(sl); g.appendChild(t2);
+          parent.appendChild(g);
+        } else {
+          const t = svgEl('text', {
+            x: x.toFixed(1), y: (y + baseSize * 0.34).toFixed(1),
+            'text-anchor': 'middle', 'font-size': baseSize, 'font-weight': weight, fill,
+            class: 'pointer-events-none'
+          });
+          t.textContent = label;
+          parent.appendChild(t);
+        }
+      }
+
+      function showHoverChord(label, rootPc, ext, useExplicitSpelling = false) {
+        const pill = document.getElementById('hoverChordPill');
+        const txt = document.getElementById('hoverChordText');
+        const notesEl = document.getElementById('hoverChordNotes');
+        if (!pill || !txt || !notesEl) return;
+        txt.textContent = label;
+        const spelled = useExplicitSpelling ? spellNotesFromChordName(label, ext) : getNotesString(rootPc, ext);
+        notesEl.textContent = spelled.replace(/ · /g, ' - ');
+        pill.classList.remove('opacity-0');
+        pill.classList.add('opacity-100');
+      }
+
+      function hideHoverChord() {
+        const pill = document.getElementById('hoverChordPill');
+        if (!pill) return;
+        pill.classList.remove('opacity-100');
+        pill.classList.add('opacity-0');
+      }
+
+      // Render the faithful base wheel
+      function renderBaseWheel() {
+        const layer = document.getElementById('baseWheelLayer');
+        layer.innerHTML = '';
+
+        // 1. Protruding Diminished Tabs (12 outer teeth centered on each Major wedge)
+        MAJOR_WHEEL.forEach((entry, i) => {
+          const aMid = i * 30 - 90;
+          const a0 = aMid - 9.5;
+          const a1 = aMid + 9.5;
+
+          const g = svgEl('g', { class: 'chord-hit', 'data-kind': 'dim', 'data-idx': i });
+          const wColor = getWedgeColor(i, 'dim');
+          const wText = getWedgeTextColor();
+          g.appendChild(svgEl('path', {
+            d: wedgePath(R_MIN_OUT - 1, R_DIM_OUT, a0, a1),
+            fill: wColor,
+            stroke: '#1f2937',
+            'stroke-width': 1.5
+          }));
+          g.appendChild(svgEl('path', {
+            class: 'wedge-hover',
+            d: wedgePath(R_MIN_OUT - 1, R_DIM_OUT, a0, a1),
+            fill: '#6f2d7d',
+            opacity: 0
+          }));
+          const pt = polar((R_MIN_OUT + R_DIM_OUT) / 2, aMid);
+          addStackedOrSingleLabel(g, pt.x, pt.y, entry.dimLabel, 24, 700, wText);
+          g.addEventListener('pointerenter', () => { const eInfo = getActiveEnharmonic(entry.dimLabel, entry.dimPc, null); showHoverChord(eInfo.activeName, eInfo.rootPc, 'dim', eInfo.isSplit); });
+          g.addEventListener('pointerleave', hideHoverChord);
+          g.addEventListener('click', () => {
+            if (draggingMoved) return;
+            playChord(entry.dimPc, 'dim', 1.0);
+            if (i === state.wheelIdx) {
+              state.selectedRoman = 'vii°';
+              state.selectedExt = 'dim';
+              renderPanels();
+            }
+          });
+          layer.appendChild(g);
+        });
+
+        // 2. Minor Ring (24 half-wedges, 15° each!)
+        MINOR_24.forEach((slot) => {
+          const a0 = slot.k * 15 - 105;
+          const a1 = a0 + 15;
+          const aMid = a0 + 7.5;
+          const bg = getWedgeColor(slot.colorIdx, 'min');
+          const wText = getWedgeTextColor();
+
+          const g = svgEl('g', { class: 'chord-hit', 'data-kind': 'min', 'data-k': slot.k });
+          g.appendChild(svgEl('path', {
+            d: wedgePath(R_MAJ_OUT, R_MIN_OUT, a0, a1),
+            fill: bg,
+            stroke: '#1f2937',
+            'stroke-width': 1.35
+          }));
+          g.appendChild(svgEl('path', {
+            class: 'wedge-hover',
+            d: wedgePath(R_MAJ_OUT, R_MIN_OUT, a0, a1),
+            fill: '#6f2d7d',
+            opacity: 0
+          }));
+          const pt = polar((R_MAJ_OUT + R_MIN_OUT) / 2, aMid);
+          if (slot.split) {
+            const t = svgEl('text', {
+              x: pt.x.toFixed(1), y: (pt.y + 4).toFixed(1),
+              'text-anchor': 'middle', 'font-size': 11.5, 'font-weight': 700, fill: wText,
+              class: 'pointer-events-none'
+            });
+            t.textContent = `${slot.split[0]}|${slot.split[1]}`;
+            g.appendChild(t);
+          } else {
+            addStackedOrSingleLabel(g, pt.x, pt.y, slot.label, slot.label.includes('/') ? 16 : 20, 700, wText);
+          }
+          g.addEventListener('pointerenter', () => { const eInfo = getActiveEnharmonic(slot.label, slot.rootPc, getSplitPairForEntry(slot)); showHoverChord(eInfo.activeName, eInfo.rootPc, 'min', eInfo.isSplit); });
+          g.addEventListener('pointerleave', hideHoverChord);
+          g.addEventListener('click', () => {
+            if (draggingMoved) return;
+            playChord(slot.rootPc, 'min', 1.0);
+            const baseK = mod24(state.wheelIdx * 2);
+            const rel = ((slot.k - baseK + 24) % 24);
+            if (rel === 23) { state.selectedRoman = 'ii'; state.selectedExt = 'min'; renderPanels(); }
+            else if (rel === 0) { state.selectedRoman = 'iii'; state.selectedExt = 'min'; renderPanels(); }
+            else if (rel === 1) { state.selectedRoman = 'vi'; state.selectedExt = 'min'; renderPanels(); }
+          });
+          layer.appendChild(g);
+        });
+
+        // 3. Major Ring (12 full wedges, 30° each)
+        MAJOR_WHEEL.forEach((entry, i) => {
+          const aMid = i * 30 - 90;
+          const a0 = aMid - 15;
+          const a1 = aMid + 15;
+
+          const g = svgEl('g', { class: 'chord-hit', 'data-kind': 'maj', 'data-idx': i });
+          const mColor = getWedgeColor(i, 'maj');
+          const mText = getWedgeTextColor();
+          g.appendChild(svgEl('path', {
+            d: wedgePath(R_SIG_IN, R_MAJ_OUT, a0, a1),
+            fill: mColor,
+            stroke: '#1f2937',
+            'stroke-width': 1.5
+          }));
+          g.appendChild(svgEl('path', {
+            class: 'wedge-hover',
+            d: wedgePath(R_SIG_IN, R_MAJ_OUT, a0, a1),
+            fill: '#6f2d7d',
+            opacity: 0
+          }));
+          const pt = polar((R_SIG_IN + R_MAJ_OUT) / 2, aMid);
+          if (entry.majSplit) {
+            const t = svgEl('text', {
+              x: pt.x.toFixed(1), y: (pt.y + 8).toFixed(1),
+              'text-anchor': 'middle', 'font-size': 21, 'font-weight': 800, fill: mText,
+              class: 'pointer-events-none'
+            });
+            t.textContent = `${entry.majSplit[0]}|${entry.majSplit[1]}`;
+            g.appendChild(t);
+          } else {
+            addStackedOrSingleLabel(g, pt.x, pt.y, entry.maj, 30, 800, mText);
+          }
+          g.addEventListener('pointerenter', () => { const eInfo = getActiveEnharmonic(entry.maj, entry.rootPc, getSplitPairForEntry(entry)); showHoverChord(eInfo.activeName, eInfo.rootPc, 'maj', eInfo.isSplit); });
+          g.addEventListener('pointerleave', hideHoverChord);
+          g.addEventListener('click', () => {
+            if (draggingMoved) return;
+            playChord(entry.rootPc, 'maj', 1.0);
+            const off = mod12(i - state.wheelIdx);
+            if (off === 0)  { state.selectedRoman = 'I';  state.selectedExt = 'maj'; renderPanels(); }
+            else if (off === 11) { state.selectedRoman = 'IV'; state.selectedExt = 'maj'; renderPanels(); }
+            else if (off === 1)  { state.selectedRoman = 'V';  state.selectedExt = 'maj'; renderPanels(); }
+          });
+          layer.appendChild(g);
+
+          // Draw key signature glyphs inside the white center circle
+          renderSignatureGlyph(layer, entry, aMid);
+        });
+      }
+
+      // Render Clear/Frosted Disk Overlay matching the cover diagram + tiny video 1:58 suggestions
+      function renderOverlay() {
+        const disk = document.getElementById('overlayDisk');
+        const mask = document.getElementById('overlayMaskPath');
+        const marks = document.getElementById('overlayMarkingsLayer');
+        marks.innerHTML = '';
+
+        if (state.overlayStyle === 'clear') {
+          disk.style.opacity = '1';
+          mask.setAttribute('fill', 'rgba(255,255,255,0)');
+          mask.setAttribute('stroke', 'none');
+        } else if (state.overlayStyle === 'tinted') {
+          disk.style.opacity = '1';
+          mask.setAttribute('fill', 'rgba(15, 17, 22, 0.70)');
+          mask.setAttribute('stroke', accentRgba(300, 0.55));
+        } else {
+          // 'frosted' — translucent white acetate like the physical book
+          disk.style.opacity = '1';
+          mask.setAttribute('fill', 'rgba(255, 255, 255, 0.72)');
+          mask.setAttribute('stroke', '#374151');
+        }
+
+        // Mask covers the entire wheel except the 7 diatonic windows + tiny KEY/SIGNATURE viewports
+        const parts = [
+          'M 0 -380 A 380 380 0 1 1 0 380 A 380 380 0 1 1 0 -380 Z',
+          'M 0 -92 A 92 92 0 1 0 0 92 A 92 92 0 1 0 0 -92 Z'
+        ];
+
+        // Exact window cutouts matching the 24-slot minor ring & 12-slot major/dim wheel
+        const windows = [
+          // IV, I, V (Major ring)
+          { id: 'IV',   rIn: R_SIG_IN + 1,  rOut: R_MAJ_OUT - 1, a0: -135 + 1.2, a1: -105 - 1.2, roman: 'IV',   mRoman: '♭VI',  sug: 'maj7, maj9, maj11, maj13 or 6' },
+          { id: 'I',    rIn: R_SIG_IN + 1,  rOut: R_MAJ_OUT - 1, a0: -105 + 1.2, a1: -75 - 1.2,  roman: 'I',    mRoman: '♭III', sug: 'maj7, maj9, maj11, maj13 or 6' },
+          { id: 'V',    rIn: R_SIG_IN + 1,  rOut: R_MAJ_OUT - 1, a0: -75 + 1.2,  a1: -45 - 1.2,  roman: 'V',    mRoman: '♭VII', sug: '7, 9, 11, sus4, 13' },
+          // ii, iii, vi (24-slot Minor ring — notice exact alignment: ii = -120..-105, iii = -105..-90, vi = -90..-75!)
+          { id: 'ii',   rIn: R_MAJ_OUT + 1, rOut: R_MIN_OUT - 1, a0: -120 + 0.8, a1: -105 - 0.8, roman: 'ii',   mRoman: 'iv',   sug: 'm7, m9, m11, m6', sub: 'II(7)' },
+          { id: 'iii',  rIn: R_MAJ_OUT + 1, rOut: R_MIN_OUT - 1, a0: -105 + 0.8, a1: -90 - 0.8,  roman: 'iii',  mRoman: 'v',    sug: 'm7',              sub: 'III(7)' },
+          { id: 'vi',   rIn: R_MAJ_OUT + 1, rOut: R_MIN_OUT - 1, a0: -90 + 0.8,  a1: -75 - 0.8,  roman: 'vi',   mRoman: 'i',    sug: 'm7, m9, m11', sub: 'REL. MINOR' },
+          // vii° (Protruding top tab!)
+          { id: 'vii°', rIn: R_MIN_OUT + 1, rOut: R_DIM_OUT - 1, a0: -99.2,      a1: -80.8,      roman: 'vii°', mRoman: 'ii°',  sug: 'm7♭5 (°7)' }
+        ];
+
+        // Punch out the 7 diatonic windows plus the Signature window directly inside I
+        windows.forEach(w => parts.push(wedgePath(w.rIn, w.rOut, w.a0, w.a1)));
+        // Signature keyhole inside white circle
+        parts.push(wedgePath(98, 144, -101, -79));
+
+        if (state.overlayStyle !== 'clear') {
+          mask.setAttribute('d', parts.join(' '));
+        } else {
+          mask.setAttribute('d', '');
+        }
+
+        // Draw crisp black acetate frame lines & printed markings matching the close-up photo
+        windows.forEach(w => {
+          const isMinorMode = state.mode === 'minor' || state.mode === 'parallel';
+          const isFocus = (isMinorMode && w.id === 'vi') || (state.mode === 'major' && w.id === 'I');
+          const aMid = (w.a0 + w.a1) / 2;
+          const rot = aMid + 90;
+          const isMin = (w.id === 'ii' || w.id === 'iii' || w.id === 'vi');
+          const lbl = isMinorMode ? w.mRoman : w.roman;
+
+          // Outer window frame
+          marks.appendChild(svgEl('path', {
+            d: wedgePath(w.rIn, w.rOut, w.a0, w.a1),
+            fill: 'none',
+            stroke: isFocus ? accentHex(700) : '#1f2937',
+            'stroke-width': isFocus ? 2.6 : 2.0,
+            class: 'pointer-events-none'
+          }));
+
+          // Bottom translucent white Roman-numeral strip hugging the inner arc of EVERY window
+          const bandH = w.id === 'vii°' ? 14 : isMin ? 13 : 14;
+          marks.appendChild(svgEl('path', {
+            d: wedgePath(w.rIn, w.rIn + bandH, w.a0, w.a1),
+            fill: isFocus ? accentRgba(700, 0.88) : 'rgba(255, 255, 255, 0.68)',
+            stroke: isFocus ? accentHex(100) : '#374151',
+            'stroke-width': 0.9,
+            class: 'pointer-events-none'
+          }));
+
+          const pRom = polar(w.rIn + bandH / 2, aMid);
+          const rt = svgEl('text', {
+            x: pRom.x.toFixed(1),
+            y: (pRom.y + 3.0).toFixed(1),
+            transform: `rotate(${rot.toFixed(1)} ${pRom.x.toFixed(1)} ${pRom.y.toFixed(1)})`,
+            'text-anchor': 'middle',
+            'font-size': isMin ? 8.8 : 9.6,
+            'font-weight': 800,
+            fill: isFocus ? '#ffffff' : '#1f2937',
+            'letter-spacing': '0.03em',
+            class: 'pointer-events-none'
+          });
+          rt.textContent = lbl;
+          marks.appendChild(rt);
+
+          // Tiny suggestion text along the TOP curve of EVERY window (including vii°!)
+          if (state.showSuggestions) {
+            const pSug = polar(w.rOut - 10, aMid);
+            const st = svgEl('text', {
+              x: pSug.x.toFixed(1),
+              y: (pSug.y + 2.2).toFixed(1),
+              transform: `rotate(${rot.toFixed(1)} ${pSug.x.toFixed(1)} ${pSug.y.toFixed(1)})`,
+              'text-anchor': 'middle',
+              'font-size': w.id === 'vii°' ? 6.0 : isMin ? 5.3 : 5.7,
+              'font-weight': 700,
+              fill: state.colorTheme === 'solid' ? 'rgba(255,255,255,0.92)' : '#1f2937',
+              class: 'pointer-events-none'
+            });
+            st.textContent = w.sug;
+            marks.appendChild(st);
+          }
+        });
+
+        // KEY box sitting cleanly below the I strip (never covering I)
+        marks.appendChild(svgEl('rect', {
+          x: -20, y: -145, width: 40, height: 13.5, rx: 3,
+          fill: '#ffffff', stroke: '#1f2937', 'stroke-width': 1.2,
+          class: 'pointer-events-none'
+        }));
+        const keyTxt = svgEl('text', {
+          x: 0, y: -135.2, 'text-anchor': 'middle',
+          'font-size': 8.2, 'font-weight': 800, fill: '#1f2937',
+          'letter-spacing': '0.08em',
+          class: 'pointer-events-none'
+        });
+        keyTxt.textContent = 'KEY';
+        marks.appendChild(keyTxt);
+
+        // SIGNATURE frame around the key signature glyphs
+        marks.appendChild(svgEl('path', {
+          d: wedgePath(98, 144, -101, -79),
+          fill: 'none', stroke: '#1f2937', 'stroke-width': 1.3,
+          class: 'pointer-events-none'
+        }));
+        marks.appendChild(svgEl('rect', {
+          x: -28, y: -96, width: 56, height: 12, rx: 3,
+          fill: '#ffffff', stroke: '#1f2937', 'stroke-width': 1,
+          class: 'pointer-events-none'
+        }));
+        const sigTxt = svgEl('text', {
+          x: 0, y: -87.5, 'text-anchor': 'middle',
+          'font-size': 6.6, 'font-weight': 800, fill: '#1f2937',
+          'letter-spacing': '0.05em',
+          class: 'pointer-events-none'
+        });
+        sigTxt.textContent = 'SIGNATURE';
+        marks.appendChild(sigTxt);
+
+        // Outer rotating dial ring around the whole wheel (gives a solid grip to drag anywhere)
+        marks.appendChild(svgEl('circle', {
+          cx: 0, cy: 0, r: 389,
+          fill: 'none',
+          stroke: state.overlayStyle === 'frosted' ? accentRgba(700, 0.68) : accentRgba(400, 0.58),
+          'stroke-width': 14
+        }));
+        marks.appendChild(svgEl('circle', {
+          cx: 0, cy: 0, r: 396,
+          fill: 'none',
+          stroke: 'rgba(255,255,255,0.22)',
+          'stroke-width': 1.2
+        }));
+        // Subtle grip tick marks around outer dial ring
+        for (let t = 0; t < 24; t++) {
+          const p1 = polar(384, t * 15 - 90);
+          const p2 = polar(394, t * 15 - 90);
+          marks.appendChild(svgEl('line', {
+            x1: p1.x.toFixed(1), y1: p1.y.toFixed(1),
+            x2: p2.x.toFixed(1), y2: p2.y.toFixed(1),
+            stroke: 'rgba(255,255,255,0.35)',
+            'stroke-width': t % 2 === 0 ? 1.8 : 0.9
+          }));
+        }
+
+        // Larger tactile SPIN KEY drag tab integrated into the outer dial ring
+        marks.appendChild(svgEl('rect', {
+          x: -54, y: -414, width: 108, height: 30, rx: 15,
+          fill: accentHex(700), stroke: accentHex(100), 'stroke-width': 2
+        }));
+        const dragTxt = svgEl('text', {
+          x: 0, y: -394.5, 'text-anchor': 'middle',
+          'font-size': 12.5, 'font-weight': 800, fill: '#ffffff',
+          'letter-spacing': '0.09em'
+        });
+        dragTxt.textContent = '◀ SPIN KEY ▶';
+        marks.appendChild(dragTxt);
+
+        const ovSvg = document.getElementById('overlaySvg');
+        if (ovSvg) ovSvg.style.transform = `rotate(${state.visualAngle}deg)`;
+      }
+
+      // Active Chord lookup helpers
+      function getSlotChord(slot) {
+        if (slot.ring === 'maj') {
+          const idx = mod12(state.wheelIdx + slot.majOff);
+          const m = MAJOR_WHEEL[idx];
+          return { name: m.maj, rootPc: m.rootPc, color: getWedgeColor(idx, 'maj'), splitPair: getSplitPairForEntry(m) };
+        }
+        if (slot.ring === 'min') {
+          const k = mod24(state.wheelIdx * 2 + slot.minOff);
+          const mn = MINOR_24[k];
+          return { name: mn.label, rootPc: mn.rootPc, color: getWedgeColor(mn.colorIdx, 'min'), splitPair: getSplitPairForEntry(mn) };
+        }
+        const idx = mod12(state.wheelIdx + slot.majOff);
+        const d = MAJOR_WHEEL[idx];
+        const dSplit = d.dimLabel.includes('/') ? d.dimLabel.split('/').map(p => p.trim()) : null;
+        return { name: d.dimLabel, rootPc: d.dimPc, color: getWedgeColor(idx, 'dim'), splitPair: dSplit };
+      }
+
+      function isMinorActive() {
+        return state.mode === 'minor' || state.mode === 'parallel';
+      }
+
+      function getOrderedDiatonicSlots() {
+        const order = isMinorActive() ? [6, 7, 1, 2, 3, 4, 5] : [1, 2, 3, 4, 5, 6, 7];
+        return order.map(deg => DIATONIC_SLOTS.find(s => s.degree === deg));
+      }
+
+      function renderPanels() {
+        const majEntry = MAJOR_WHEEL[state.wheelIdx];
+        const relMinor = MINOR_24[mod24(state.wheelIdx * 2 + 1)];
+        const pill = document.getElementById('wheelStepPill');
+        const title = document.getElementById('panelKeyTitle');
+        const sub = document.getElementById('panelKeySubtitle');
+
+        const majSplit = getSplitPairForEntry(majEntry);
+        const activeMajDisplay = majSplit ? majSplit[state.keyEnhSide] : majEntry.maj;
+        const relSplit = getSplitPairForEntry(relMinor);
+        const activeRelDisplay = relSplit ? relSplit[state.keyEnhSide] : relMinor.label;
+
+        if (state.mode === 'major') {
+          pill.textContent = `${activeMajDisplay} Major`;
+          title.textContent = `Key of ${activeMajDisplay} Major`;
+          sub.textContent = `${majEntry.sigText} · Relative minor: ${activeRelDisplay}`;
+        } else if (state.mode === 'minor') {
+          pill.textContent = `${activeRelDisplay} Minor`;
+          title.textContent = `Key of ${activeRelDisplay} (Relative Minor)`;
+          sub.textContent = `${majEntry.sigText} · Relative major: ${activeMajDisplay}`;
+        } else {
+          pill.textContent = `${activeRelDisplay} Minor`;
+          title.textContent = `Key of ${activeRelDisplay} (Parallel Minor)`;
+          sub.textContent = `${majEntry.sigText} · Relative major: ${activeMajDisplay}`;
+        }
+
+        // Show compact key enharmonic toggle in Diatonic header AND bottom-left of wheel viewport
+        const isMin = isMinorActive();
+        const activeSplit = isMin ? relSplit : majSplit;
+        const kGroup = document.getElementById('keyEnhToggleGroup');
+        const kLeft = document.getElementById('keyEnhLeftBtn');
+        const kRight = document.getElementById('keyEnhRightBtn');
+        const wGroup = document.getElementById('wheelEnhToggleGroup');
+        const wLeft = document.getElementById('wheelEnhLeftBtn');
+        const wRight = document.getElementById('wheelEnhRightBtn');
+        const activeBtnCls = 'btn-chip px-2 py-0.5 rounded-full text-[10.5px] font-bold bg-purple-700 text-white';
+        const idleBtnCls   = 'btn-chip px-2 py-0.5 rounded-full text-[10.5px] font-bold text-zinc-400 hover:text-zinc-100';
+        const wActiveCls   = 'btn-chip px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-purple-700 text-white';
+        const wIdleCls     = 'btn-chip px-2.5 py-0.5 rounded-full text-[11px] font-bold text-zinc-400 hover:text-zinc-100';
+
+        const toggleLabels = ['♭', '♯'];
+        kGroup.classList.remove('hidden');
+        kLeft.textContent = toggleLabels[0];
+        kRight.textContent = toggleLabels[1];
+        kLeft.className = state.keyEnhSide === 0 ? activeBtnCls : idleBtnCls;
+        kRight.className = state.keyEnhSide === 1 ? activeBtnCls : idleBtnCls;
+        kLeft.onclick = () => applyKeyEnhSide(0);
+        kRight.onclick = () => applyKeyEnhSide(1);
+
+        wGroup.classList.remove('hidden');
+        wLeft.textContent = toggleLabels[0];
+        wRight.textContent = toggleLabels[1];
+        wLeft.className = state.keyEnhSide === 0 ? wActiveCls : wIdleCls;
+        wRight.className = state.keyEnhSide === 1 ? wActiveCls : wIdleCls;
+        wLeft.onclick = () => applyKeyEnhSide(0);
+        wRight.onclick = () => applyKeyEnhSide(1);
+
+        // Diatonic Chords Grid (sorted I..vii° in Major, i..bVII in Minor/Parallel Minor)
+        const grid = document.getElementById('diatonicGrid');
+        grid.innerHTML = '';
+        const orderedSlots = getOrderedDiatonicSlots();
+        orderedSlots.forEach(s => {
+          const ch = getSlotChord(s);
+          const romanLbl = (state.mode === 'minor' || state.mode === 'parallel') ? s.minorRoman : s.roman;
+          const isSel = state.selectedRoman === s.roman;
+          const isDarkSlice = state.colorTheme === 'solid' || (state.colorTheme === 'plain' && WHEEL_PALETTES.plain.text === '#f4f4f5');
+          const btn = document.createElement('button');
+          btn.type = 'button';
+          btn.className = [
+            'btn-chip text-left p-2.5 rounded-2xl border-2 flex items-center justify-between gap-2 transition-all',
+            isSel ? 'ring-2 ring-purple-400 border-purple-500 shadow-lg scale-[1.02]' : 'border-black/25 hover:border-purple-400'
+          ].join(' ');
+          btn.style.backgroundColor = ch.color;
+          const cardEnh = getActiveEnharmonic(ch.name, ch.rootPc, ch.splitPair);
+          const cardDisplayName = cardEnh.isSplit ? cardEnh.activeName : ch.name;
+          const triadNotes = cardEnh.isSplit ? spellNotesFromChordName(cardDisplayName, s.quality) : getNotesString(ch.rootPc, s.quality);
+          const hasAccidental = /[♯♭]/.test(triadNotes);
+          const romanBg = isDarkSlice ? 'bg-black/30 text-white border-white/25' : 'bg-white/75 text-zinc-900 border-black/15';
+          const primaryTxt = isDarkSlice ? 'text-white' : 'text-zinc-900';
+          const secondaryTxt = isDarkSlice ? 'text-white/90' : 'text-zinc-800';
+          const mutedTxt = isDarkSlice ? 'text-white/75' : 'text-zinc-700';
+          const accBadge = hasAccidental
+            ? `<span class="text-[10px] font-bold px-1.5 py-0.5 rounded ${isDarkSlice ? 'bg-black/35 text-amber-200 border-white/20' : 'bg-zinc-900/85 text-amber-300 border-zinc-800'} border shrink-0">${triadNotes.includes('♯') ? '♯' : '♭'}</span>`
+            : '';
+          btn.innerHTML = `
+            <div class="min-w-0 flex-1">
+              <div class="flex items-center gap-1.5">
+                <span class="text-xs font-extrabold px-1.5 py-0.5 rounded-md border ${romanBg}">${romanLbl}</span>
+                <span class="text-sm font-extrabold ${primaryTxt} truncate">${cardDisplayName}</span>
+                ${accBadge}
+              </div>
+              <div class="text-[10.5px] font-mono font-semibold ${secondaryTxt} mt-1 truncate">${triadNotes}</div>
+              <div class="text-[10px] ${mutedTxt} mt-0.5 truncate">${s.hint}</div>
+            </div>
+            <span class="text-xs ${mutedTxt} shrink-0">♪</span>
+          `;
+          btn.addEventListener('click', () => {
+            state.selectedRoman = s.roman;
+            state.selectedExt = s.quality;
+            playChord(ch.rootPc, s.quality, 1.0);
+            renderPanels();
+          });
+          grid.appendChild(btn);
+        });
+
+        // Secondary Dominants II(7) and III(7) right from the overlay!
+        const secGrid = document.getElementById('secDomGrid');
+        secGrid.innerHTML = '';
+        const secItems = [
+          { roman: 'II(7)', target: 'V',  majOff: 2, desc: 'V/V → leads to V' },
+          { roman: 'III(7)', target: 'vi', majOff: 4, desc: 'V/vi → leads to vi' }
+        ];
+        secItems.forEach(item => {
+          const m = MAJOR_WHEEL[mod12(state.wheelIdx + item.majOff)];
+          const btn = document.createElement('button');
+          btn.type = 'button';
+          btn.className = 'btn-chip text-left p-2.5 rounded-2xl border border-dashed border-purple-600/60 bg-purple-950/30 hover:bg-purple-900/40 flex items-center justify-between gap-2';
+          btn.innerHTML = `
+            <div>
+              <div class="flex items-center gap-1.5">
+                <span class="text-[11px] font-extrabold text-purple-200 bg-purple-900/80 px-1.5 py-0.5 rounded-md">${item.roman}</span>
+                <span class="text-sm font-extrabold text-zinc-100">${m.maj}7</span>
+              </div>
+              <div class="text-[10.5px] text-zinc-400 mt-0.5">${item.desc}</div>
+            </div>
+            <span class="text-xs text-purple-300">♪</span>
+          `;
+          btn.addEventListener('click', () => {
+            playChord(m.rootPc, '7', 1.05);
+          });
+          secGrid.appendChild(btn);
+        });
+
+        updatePlayButton();
+        renderInspector();
+        renderProgressions();
+      }
+
+      const LETTER_ORDER = ['C', 'D', 'E', 'F', 'G', 'A', 'B'];
+      const LETTER_PC = { C: 0, D: 2, E: 4, F: 5, G: 7, A: 9, B: 11 };
+      const SEMI_TO_DEG = { 0: 0, 1: 1, 2: 1, 3: 2, 4: 2, 5: 3, 6: 4, 7: 4, 8: 5, 9: 5, 10: 6, 11: 6 };
+
+      function parseRootFromChordName(chordName) {
+        const m = /^([A-G])([♯♭]?)/.exec(chordName || '');
+        if (!m) return { letter: 'C', acc: 0, pc: 0 };
+        const letter = m[1];
+        const acc = m[2] === '♯' ? 1 : m[2] === '♭' ? -1 : 0;
+        return { letter, acc, pc: mod12(LETTER_PC[letter] + acc) };
+      }
+
+      function spellNotesFromChordName(chordName, ext) {
+        const root = parseRootFromChordName(chordName);
+        const rootLetterIdx = LETTER_ORDER.indexOf(root.letter);
+        const intervals = CHORD_INTERVALS[ext] || CHORD_INTERVALS.maj;
+        return intervals.map(semi => {
+          const degOff = SEMI_TO_DEG[mod12(semi)];
+          const letter = LETTER_ORDER[(rootLetterIdx + degOff) % 7];
+          const targetPc = mod12(root.pc + semi);
+          let diff = (targetPc - LETTER_PC[letter] + 12) % 12;
+          if (diff > 6) diff -= 12;
+          const accStr = diff === 0 ? '' : diff === 1 ? '♯' : diff === 2 ? '♯♯' : diff === -1 ? '♭' : '♭♭';
+          return letter + accStr;
+        }).join(' · ');
+      }
+
+      function getSplitPairForEntry(entry) {
+        if (!entry) return null;
+        if (entry.majSplit && entry.majSplit.length === 2) return entry.majSplit;
+        if (entry.split && entry.split.length === 2) return entry.split;
+        const raw = entry.maj || entry.label || '';
+        if (raw.includes('/')) return raw.split('/').map(p => p.trim());
+        return null;
+      }
+
+      function getActiveEnharmonic(chName, fallbackPc, splitPair = null) {
+        const parts = splitPair && splitPair.length === 2
+          ? splitPair
+          : (chName && chName.includes('/') ? chName.split('/').map(p => p.trim()) : null);
+        if (!parts) {
+          return { isSplit: false, activeName: chName, rootPc: fallbackPc, left: '', right: '', side: state.keyEnhSide };
+        }
+        const key = chName || parts.join('/');
+        const side = state.enharmonicSide[key] !== undefined ? state.enharmonicSide[key] : state.keyEnhSide;
+        const activeName = parts[side] || parts[0];
+        const root = parseRootFromChordName(activeName);
+        return { isSplit: true, activeName, rootPc: root.pc, left: parts[0], right: parts[1], side };
+      }
+
+      function renderInspector() {
+        const slot = DIATONIC_SLOTS.find(s => s.roman === state.selectedRoman) || DIATONIC_SLOTS[0];
+        const ch = getSlotChord(slot);
+        const ext = slot.exts.includes(state.selectedExt) ? state.selectedExt : slot.exts[0];
+        state.selectedExt = ext;
+        const romanLbl = (state.mode === 'minor' || state.mode === 'parallel') ? slot.minorRoman : slot.roman;
+
+        const enh = getActiveEnharmonic(ch.name, ch.rootPc, ch.splitPair);
+        const displayBase = enh.activeName;
+        const playPc = enh.rootPc;
+
+        // Show compact enharmonic toggle ONLY for slash-separated enharmonic pairs
+        const enhGroup = document.getElementById('enharmonicToggleGroup');
+        const enhLeft = document.getElementById('enhLeftBtn');
+        const enhRight = document.getElementById('enhRightBtn');
+        if (enh.isSplit && enhGroup && enhLeft && enhRight) {
+          enhGroup.classList.remove('hidden');
+          const activeCls = 'btn-chip px-2 py-0.5 rounded-full text-[10.5px] font-bold bg-purple-700 text-white';
+          const idleCls   = 'btn-chip px-2 py-0.5 rounded-full text-[10.5px] font-bold text-zinc-400 hover:text-zinc-100';
+          enhLeft.textContent = enh.left;
+          enhRight.textContent = enh.right;
+          enhLeft.className = enh.side === 0 ? activeCls : idleCls;
+          enhRight.className = enh.side === 1 ? activeCls : idleCls;
+          enhLeft.onclick = () => {
+            state.enharmonicSide[ch.name] = 0;
+            playChord(parseRootFromChordName(enh.left).pc, state.selectedExt, 1.05);
+            renderInspector();
+          };
+          enhRight.onclick = () => {
+            state.enharmonicSide[ch.name] = 1;
+            playChord(parseRootFromChordName(enh.right).pc, state.selectedExt, 1.05);
+            renderInspector();
+          };
+        } else if (enhGroup) {
+          enhGroup.classList.add('hidden');
+        }
+
+        document.getElementById('selectedChordTitle').innerHTML =
+          `${formatChordName(displayBase, ext)} <span class="text-purple-300 font-bold text-sm">(${romanLbl})</span>`;
+        document.getElementById('selectedChordNotes').textContent = enh.isSplit
+          ? spellNotesFromChordName(displayBase, ext)
+          : getNotesString(ch.rootPc, ext);
+
+        const chips = document.getElementById('extensionChips');
+        chips.innerHTML = '';
+        slot.exts.forEach(eKey => {
+          const active = eKey === ext;
+          const b = document.createElement('button');
+          b.type = 'button';
+          b.className = [
+            'btn-chip px-3 py-1 rounded-full text-xs font-semibold border',
+            active
+              ? 'bg-purple-700 text-white border-purple-500'
+              : 'bg-zinc-800 text-zinc-200 border-zinc-700 hover:border-purple-400 hover:text-purple-200'
+          ].join(' ');
+          b.textContent = formatChordName(displayBase, eKey);
+          b.addEventListener('click', () => {
+            state.selectedExt = eKey;
+            playChord(playPc, eKey, 1.15);
+            renderInspector();
+          });
+          chips.appendChild(b);
+        });
+      }
+
+      // === PROGRESSION BUILDER & SEQUENCER ===
+      const CUSTOM_STORAGE_KEY = 'chordWheelCustomProgressions_v1';
+      const EXT_OPTIONS = [
+        { val: '', label: 'Auto' },
+        { val: 'maj', label: 'maj' },
+        { val: 'maj7', label: 'maj7' },
+        { val: 'maj9', label: 'maj9' },
+        { val: 'maj11', label: 'maj11' },
+        { val: '6', label: '6' },
+        { val: 'min', label: 'min' },
+        { val: 'm7', label: 'm7' },
+        { val: 'm9', label: 'm9' },
+        { val: 'm11', label: 'm11' },
+        { val: '7', label: '7' },
+        { val: '9', label: '9' },
+        { val: '11', label: '11' },
+        { val: '13', label: '13' },
+        { val: 'sus4', label: 'sus4' },
+        { val: 'dim', label: 'dim' },
+        { val: 'm7b5', label: 'm7♭5' },
+        { val: 'dim7', label: 'dim7' }
+      ];
+
+      const BUILTIN_PRESETS = [
+        // Pop
+        { id: 'pop-classic', name: 'Classic Pop', category: 'Pop', tags: ['Pop'], label: 'I–V–vi–IV',
+          steps: [ { degree: 1, ext: '', beats: 1, octaveShift: 0 }, { degree: 5, ext: '', beats: 1, octaveShift: 0 }, { degree: 6, ext: '', beats: 1, octaveShift: 0 }, { degree: 4, ext: '', beats: 1, octaveShift: 0 } ] },
+        { id: 'pop-axis', name: 'Axis', category: 'Pop', tags: ['Pop', 'Minor'], label: 'vi–IV–I–V',
+          steps: [ { degree: 6, ext: '', beats: 1, octaveShift: 0 }, { degree: 4, ext: '', beats: 1, octaveShift: 0 }, { degree: 1, ext: '', beats: 1, octaveShift: 0 }, { degree: 5, ext: '', beats: 1, octaveShift: 0 } ] },
+        { id: 'pop-three', name: 'Three-Chord', category: 'Pop', tags: ['Pop'], label: 'I–IV–V–I',
+          steps: [ { degree: 1, ext: '', beats: 1, octaveShift: 0 }, { degree: 4, ext: '', beats: 1, octaveShift: 0 }, { degree: 5, ext: '', beats: 1, octaveShift: 0 }, { degree: 1, ext: '', beats: 1, octaveShift: 0 } ] },
+        // Blues
+        { id: 'blues-6bar', name: 'Classic 6-Bar', category: 'Blues', tags: ['Blues'], label: 'I7–IV7–I7–V7–IV7–I7',
+          steps: [ { degree: 1, ext: '7', beats: 1, octaveShift: 0 }, { degree: 4, ext: '7', beats: 1, octaveShift: 0 }, { degree: 1, ext: '7', beats: 1, octaveShift: 0 }, { degree: 5, ext: '7', beats: 1, octaveShift: 0 }, { degree: 4, ext: '7', beats: 1, octaveShift: 0 }, { degree: 1, ext: '7', beats: 1, octaveShift: 0 } ] },
+        { id: 'blues-12bar', name: 'Quick-Change 12-Bar', category: 'Blues', tags: ['Blues'], label: 'I7–IV7–I7–I7–IV7–IV7–I7–I7–V7–IV7–I7–V7',
+          steps: [ { degree: 1, ext: '7', beats: 1, octaveShift: 0 }, { degree: 4, ext: '7', beats: 1, octaveShift: 0 }, { degree: 1, ext: '7', beats: 1, octaveShift: 0 }, { degree: 1, ext: '7', beats: 1, octaveShift: 0 }, { degree: 4, ext: '7', beats: 1, octaveShift: 0 }, { degree: 4, ext: '7', beats: 1, octaveShift: 0 }, { degree: 1, ext: '7', beats: 1, octaveShift: 0 }, { degree: 1, ext: '7', beats: 1, octaveShift: 0 }, { degree: 5, ext: '7', beats: 1, octaveShift: 0 }, { degree: 4, ext: '7', beats: 1, octaveShift: 0 }, { degree: 1, ext: '7', beats: 1, octaveShift: 0 }, { degree: 5, ext: '7', beats: 1, octaveShift: 0 } ] },
+        { id: 'blues-minor', name: 'Minor Blues', category: 'Blues', tags: ['Blues', 'Minor'], label: 'i–iv–i–V/i–iv–i',
+          steps: [ { degree: 6, ext: 'm7', beats: 1, octaveShift: 0 }, { degree: 2, ext: 'm7', beats: 1, octaveShift: 0 }, { degree: 6, ext: 'm7', beats: 1, octaveShift: 0 }, { degree: 6, ext: 'm7', beats: 1, octaveShift: 0 }, { degree: 2, ext: 'm7', beats: 1, octaveShift: 0 }, { degree: 2, ext: 'm7', beats: 1, octaveShift: 0 }, { degree: 6, ext: 'm7', beats: 1, octaveShift: 0 }, { degree: 4, ext: '7', beats: 1, octaveShift: 0 }, { degree: 'III7', ext: '7', beats: 1, octaveShift: 0 }, { degree: 2, ext: 'm7', beats: 1, octaveShift: 0 }, { degree: 6, ext: 'm7', beats: 1, octaveShift: 0 }, { degree: 'III7', ext: '7', beats: 1, octaveShift: 0 } ] },
+        { id: 'blues-turnaround', name: 'Blues Turnaround', category: 'Blues', tags: ['Blues'], label: 'I7–IV7–I7–V7',
+          steps: [ { degree: 1, ext: '7', beats: 1, octaveShift: 0 }, { degree: 4, ext: '7', beats: 1, octaveShift: 0 }, { degree: 1, ext: '7', beats: 1, octaveShift: 0 }, { degree: 5, ext: '7', beats: 1, octaveShift: 0 } ] },
+        // Jazz
+        { id: 'jazz-turnaround', name: 'Jazz Turnaround', category: 'Jazz', tags: ['Jazz'], label: 'ii7–V7–Imaj7–vi7',
+          steps: [ { degree: 2, ext: 'm7', beats: 1, octaveShift: 0 }, { degree: 5, ext: '7', beats: 1, octaveShift: 0 }, { degree: 1, ext: 'maj7', beats: 1, octaveShift: 0 }, { degree: 6, ext: 'm7', beats: 1, octaveShift: 0 } ] },
+        { id: 'jazz-full-circle', name: 'Full Circle', category: 'Jazz', tags: ['Jazz'], label: 'iii7–vi7–ii7–V7',
+          steps: [ { degree: 3, ext: 'm7', beats: 1, octaveShift: 0 }, { degree: 6, ext: 'm7', beats: 1, octaveShift: 0 }, { degree: 2, ext: 'm7', beats: 1, octaveShift: 0 }, { degree: 5, ext: '7', beats: 1, octaveShift: 0 } ] },
+        { id: 'jazz-minor-251', name: 'Minor ii–V–i', category: 'Jazz', tags: ['Jazz', 'Minor'], label: 'iiø7–V7/i–im7–im9',
+          steps: [ { degree: 7, ext: 'm7b5', beats: 1, octaveShift: 0 }, { degree: 'III7', ext: '7', beats: 1, octaveShift: 0 }, { degree: 6, ext: 'm7', beats: 1, octaveShift: 0 }, { degree: 6, ext: 'm9', beats: 1, octaveShift: 0 } ] },
+        { id: 'jazz-rhythm', name: 'Rhythm Changes A', category: 'Jazz', tags: ['Jazz'], label: 'Imaj7–vi7–ii7–V7–iii7–vi7–ii7–V7',
+          steps: [ { degree: 1, ext: 'maj7', beats: 1, octaveShift: 0 }, { degree: 6, ext: 'm7', beats: 1, octaveShift: 0 }, { degree: 2, ext: 'm7', beats: 1, octaveShift: 0 }, { degree: 5, ext: '7', beats: 1, octaveShift: 0 }, { degree: 3, ext: 'm7', beats: 1, octaveShift: 0 }, { degree: 6, ext: 'm7', beats: 1, octaveShift: 0 }, { degree: 2, ext: 'm7', beats: 1, octaveShift: 0 }, { degree: 5, ext: '7', beats: 1, octaveShift: 0 } ] }
+      ];
+
+      function loadCustomPresets() {
+        try {
+          const raw = localStorage.getItem(CUSTOM_STORAGE_KEY);
+          if (!raw) return [];
+          const parsed = JSON.parse(raw);
+          return Array.isArray(parsed) ? parsed : [];
+        } catch (_) {
+          return [];
+        }
+      }
+
+      function saveCustomPresetsToStorage(list) {
+        try {
+          localStorage.setItem(CUSTOM_STORAGE_KEY, JSON.stringify(list));
+        } catch (_) {}
+      }
+
+      const seqState = {
+        tab: 'presets',          // 'presets' | 'builder'
+        category: 'All',         // 'All' | 'Pop' | 'Blues' | 'Jazz' | 'Minor' | 'Custom'
+        bpm: 100,
+        loop: false,
+        lockKey: false,
+        lockedWheelIdx: 0,
+        lockedMode: 'major',
+        editingCustomId: null,
+        builderName: 'Custom Progression',
+        builderSteps: [
+          { degree: 1, ext: 'maj7', beats: 1, octaveShift: 0 },
+          { degree: 5, ext: '7',    beats: 1, octaveShift: 0 },
+          { degree: 6, ext: 'm7',   beats: 1, octaveShift: 0 },
+          { degree: 4, ext: 'maj7', beats: 1, octaveShift: 0 }
+        ],
+        customPresets: loadCustomPresets(),
+        presetOverrides: {},     // { [presetId]: steps[] } - never mutates BUILTIN_PRESETS
+        highlightedStep: -1,
+        toastTimer: null
+      };
+
+      function showSeqToast(msg, isError = false) {
+        const el = document.getElementById('seqToast');
+        if (!el) return;
+        el.textContent = msg;
+        el.className = 'mt-3 px-3.5 py-2 rounded-xl border text-xs font-semibold ' + (
+          isError
+            ? 'bg-rose-950/70 border-rose-700/60 text-rose-200'
+            : 'bg-emerald-950/70 border-emerald-700/60 text-emerald-200'
+        );
+        clearTimeout(seqState.toastTimer);
+        seqState.toastTimer = setTimeout(() => el.classList.add('hidden'), 2600);
+      }
+
+      function getEffectiveKey() {
+        if (seqState.lockKey) {
+          return { wheelIdx: seqState.lockedWheelIdx, mode: seqState.lockedMode };
+        }
+        return { wheelIdx: state.wheelIdx, mode: state.mode };
+      }
+
+      function resolveStepChord(step, keyOverride = null) {
+        const { wheelIdx, mode } = keyOverride || getEffectiveKey();
+        const isMin = mode === 'minor' || mode === 'parallel';
+
+        if (step.degree === 'II7') {
+          const idx = mod12(wheelIdx + 2);
+          const m = MAJOR_WHEEL[idx];
+          const ext = step.ext || '7';
+          return {
+            roman: 'II(7)',
+            baseName: m.maj,
+            displayName: formatChordName(m.maj, ext),
+            rootPc: m.rootPc,
+            ext,
+            color: getWedgeColor(idx, 'maj'),
+            diatonicSlot: null
+          };
+        }
+        if (step.degree === 'III7') {
+          const idx = mod12(wheelIdx + 4);
+          const m = MAJOR_WHEEL[idx];
+          const ext = step.ext || '7';
+          return {
+            roman: 'III(7)',
+            baseName: m.maj,
+            displayName: formatChordName(m.maj, ext),
+            rootPc: m.rootPc,
+            ext,
+            color: getWedgeColor(idx, 'maj'),
+            diatonicSlot: null
+          };
+        }
+
+        const slot = DIATONIC_SLOTS.find(d => d.degree === Number(step.degree)) || DIATONIC_SLOTS[0];
+        let baseName = '', rootPc = 0, color = '';
+        if (slot.ring === 'maj') {
+          const idx = mod12(wheelIdx + slot.majOff);
+          baseName = MAJOR_WHEEL[idx].maj;
+          rootPc = MAJOR_WHEEL[idx].rootPc;
+          color = getWedgeColor(idx, 'maj');
+        } else if (slot.ring === 'min') {
+          const mn = MINOR_24[mod24(wheelIdx * 2 + slot.minOff)];
+          baseName = mn.label;
+          rootPc = mn.rootPc;
+          color = getWedgeColor(mn.colorIdx, 'min');
+        } else {
+          const idx = mod12(wheelIdx + slot.majOff);
+          baseName = MAJOR_WHEEL[idx].dimLabel;
+          rootPc = MAJOR_WHEEL[idx].dimPc;
+          color = getWedgeColor(idx, 'dim');
+        }
+        const ext = step.ext || slot.quality;
+        return {
+          roman: isMin ? slot.minorRoman : slot.roman,
+          baseName,
+          displayName: formatChordName(baseName, ext),
+          rootPc,
+          ext,
+          color,
+          diatonicSlot: slot
+        };
+      }
+
+      function cloneSteps(steps) {
+        return JSON.parse(JSON.stringify(steps)).slice(0, 16);
+      }
+
+      function renderKeyStatusBadge() {
+        const badge = document.getElementById('seqKeyStatusBadge');
+        if (!badge) return;
+        const { wheelIdx, mode } = getEffectiveKey();
+        const maj = MAJOR_WHEEL[wheelIdx];
+        const min = MINOR_24[mod24(wheelIdx * 2 + 1)];
+        const label = (mode === 'minor' || mode === 'parallel') ? `${min.label} Minor` : `${maj.maj} Major`;
+        badge.textContent = seqState.lockKey ? `Locked to ${label}` : `Auto-transposing to ${label}`;
+      }
+
+      function renderCategoryPills() {
+        const box = document.getElementById('seqCategoryPills');
+        if (!box) return;
+        box.innerHTML = '';
+        ['All', 'Pop', 'Blues', 'Jazz', 'Minor', 'Custom'].forEach(cat => {
+          const active = seqState.category === cat;
+          const b = document.createElement('button');
+          b.type = 'button';
+          b.className = 'btn-chip px-3 py-1 rounded-full text-xs font-semibold border ' + (
+            active
+              ? 'bg-purple-700 text-white border-purple-500 shadow-sm'
+              : 'bg-zinc-950/70 text-zinc-400 border-zinc-700 hover:text-zinc-100 hover:border-zinc-500'
+          );
+          b.textContent = cat === 'Custom' ? `Custom (${seqState.customPresets.length})` : cat;
+          b.addEventListener('click', () => {
+            seqState.category = cat;
+            renderCategoryPills();
+            renderPresetsGrid();
+          });
+          box.appendChild(b);
+        });
+      }
+
+      const STYLE_POOLS = {
+        Pop: [
+          [1, 5, 6, 4],
+          [6, 4, 1, 5],
+          [1, 4, 5, 1],
+          [1, 6, 4, 5],
+          [1, 4, 6, 5],
+          [4, 1, 5, 6],
+          [6, 5, 4, 5],
+          [1, 3, 4, 5],
+          [2, 4, 1, 5],
+          [1, 5, 2, 4],
+          [4, 5, 3, 6]
+        ],
+        Blues4: [
+          [1, 4, 1, 5],
+          [1, 1, 4, 5],
+          [1, 4, 5, 4],
+          [1, 'II7', 4, 5],
+          [1, 4, 1, 'II7'],
+          [1, 5, 4, 5]
+        ],
+        Blues6: [
+          [1, 4, 1, 5, 4, 1],
+          [1, 1, 4, 4, 5, 1],
+          [1, 4, 1, 'II7', 5, 1],
+          [1, 4, 5, 4, 1, 5],
+          [1, 4, 1, 5, 4, 5]
+        ],
+        Blues12: [
+          [1, 4, 1, 1, 4, 4, 1, 1, 5, 4, 1, 5],
+          [1, 1, 1, 1, 4, 4, 1, 1, 5, 4, 1, 5],
+          [1, 4, 1, 1, 4, 4, 1, 'II7', 5, 4, 1, 5],
+          [1, 4, 1, 'II7', 4, 4, 1, 1, 5, 4, 1, 'II7']
+        ],
+        BluesMinor: [
+          [6, 2, 6, 6, 2, 2, 6, 4, 'III7', 2, 6, 'III7'],
+          [6, 6, 2, 6, 2, 2, 6, 6, 4, 'III7', 6, 'III7'],
+          [6, 2, 6, 'III7', 2, 2, 6, 4, 'III7', 2, 6, 5],
+          [6, 2, 6, 6, 2, 4, 6, 'III7', 2, 'III7', 6, 5]
+        ],
+        Jazz4: [
+          [2, 5, 1, 6],
+          [3, 6, 2, 5],
+          [1, 6, 2, 5],
+          [2, 5, 3, 6],
+          [1, 'II7', 2, 5],
+          [4, 7, 3, 6],
+          [6, 2, 5, 1],
+          [1, 4, 2, 5]
+        ],
+        Jazz8: [
+          [1, 6, 2, 5, 3, 6, 2, 5],
+          [2, 5, 1, 6, 2, 5, 1, 1],
+          [1, 4, 3, 6, 2, 5, 1, 5],
+          [3, 6, 2, 5, 1, 'II7', 2, 5],
+          [1, 6, 2, 5, 4, 7, 3, 6]
+        ],
+        Minor4: [
+          [7, 'III7', 6, 6],
+          [6, 2, 'III7', 6],
+          [6, 4, 5, 'III7'],
+          [6, 7, 'III7', 6],
+          [2, 'III7', 6, 4]
+        ]
+      };
+
+      function pickDifferentItem(arr, currentSig, toSig) {
+        const candidates = arr.filter(item => toSig(item) !== currentSig);
+        const pool = candidates.length ? candidates : arr;
+        return pool[Math.floor(Math.random() * pool.length)];
+      }
+
+      function randomFrom(arr) {
+        return arr[Math.floor(Math.random() * arr.length)];
+      }
+
+      function extForStyleDegree(style, degree) {
+        if (degree === 'II7' || degree === 'III7') {
+          if (style === 'Jazz') return randomFrom(['7', '9', '13']);
+          if (style === 'Blues') return randomFrom(['7', '9']);
+          return '7';
+        }
+        if (style === 'Pop') {
+          const r = Math.random();
+          if (r < 0.62) return '';
+          if (degree === 1 || degree === 4) return randomFrom(['maj7', '6', 'sus4']);
+          if (degree === 5) return randomFrom(['sus4', '7', '']);
+          return randomFrom(['m7', '']);
+        }
+        if (style === 'Blues') {
+          if (degree === 1 || degree === 4 || degree === 5) return randomFrom(['7', '7', '9', '13']);
+          return randomFrom(['m7', '7']);
+        }
+        if (style === 'BluesMinor') {
+          if (degree === 6 || degree === 2) return randomFrom(['m7', 'm7', 'm9']);
+          if (degree === 4 || degree === 5) return randomFrom(['7', '9']);
+          return 'm7';
+        }
+        if (style === 'Jazz') {
+          if (degree === 1 || degree === 4) return randomFrom(['maj7', 'maj9', '6']);
+          if (degree === 2 || degree === 6) return randomFrom(['m7', 'm9', 'm11']);
+          if (degree === 3) return 'm7';
+          if (degree === 5) return randomFrom(['7', '9', '13']);
+          return 'm7b5';
+        }
+        // Minor
+        if (degree === 6) return randomFrom(['m7', 'm9']);
+        if (degree === 2) return randomFrom(['m7', 'm9']);
+        if (degree === 7) return 'm7b5';
+        if (degree === 4 || degree === 1) return randomFrom(['maj7', '']);
+        return randomFrom(['7', 'm7']);
+      }
+
+      function generatePresetVariation(prog, currentSteps) {
+        const currentSig = currentSteps.map(s => `${s.degree}:${s.ext}`).join('|');
+        const len = currentSteps.length;
+
+        // Custom preset: keep length & style vibe by gently varying degrees/extensions
+        if (prog.isCustom) {
+          const diatonic = [1, 2, 3, 4, 5, 6];
+          const newSteps = currentSteps.map((st, idx) => {
+            if (idx === 0) return { ...st, ext: st.ext }; // keep home chord anchored
+            const useSwap = Math.random() < 0.65;
+            const deg = useSwap ? randomFrom(diatonic.filter(d => d !== st.degree)) : st.degree;
+            return { degree: deg, ext: extForStyleDegree('Pop', deg), beats: st.beats, octaveShift: st.octaveShift };
+          });
+          return newSteps;
+        }
+
+        let pool = STYLE_POOLS.Pop;
+        let style = 'Pop';
+
+        if (prog.id === 'blues-minor') {
+          pool = STYLE_POOLS.BluesMinor;
+          style = 'BluesMinor';
+        } else if (prog.id === 'jazz-minor-251') {
+          pool = STYLE_POOLS.Minor4;
+          style = 'Minor';
+        } else if (prog.category === 'Blues') {
+          style = 'Blues';
+          pool = len >= 10 ? STYLE_POOLS.Blues12 : (len >= 6 ? STYLE_POOLS.Blues6 : STYLE_POOLS.Blues4);
+        } else if (prog.category === 'Jazz') {
+          style = 'Jazz';
+          pool = len >= 7 ? STYLE_POOLS.Jazz8 : STYLE_POOLS.Jazz4;
+        } else if (prog.category === 'Pop') {
+          style = 'Pop';
+          pool = STYLE_POOLS.Pop;
+        }
+
+        const makeSteps = (degList) => degList.map((deg, idx) => ({
+          degree: deg,
+          ext: extForStyleDegree(style, deg),
+          beats: (currentSteps[idx] && currentSteps[idx].beats) ? currentSteps[idx].beats : 1,
+          octaveShift: (currentSteps[idx] && typeof currentSteps[idx].octaveShift === 'number') ? currentSteps[idx].octaveShift : 0
+        }));
+
+        const chosenDegs = pickDifferentItem(
+          pool,
+          currentSteps.map(s => String(s.degree)).join(','),
+          dList => dList.map(String).join(',')
+        );
+        let nextSteps = makeSteps(chosenDegs);
+        // Ensure extension differences if degree sequence repeated (e.g. small pool)
+        if (nextSteps.map(s => `${s.degree}:${s.ext}`).join('|') === currentSig) {
+          nextSteps = makeSteps(chosenDegs);
+        }
+        return nextSteps;
+      }
+
+      function renderPresetsGrid() {
+        const list = document.getElementById('progressionList');
+        if (!list) return;
+        list.innerHTML = '';
+
+        const allPresets = [
+          ...BUILTIN_PRESETS.map(p => ({ ...p, isCustom: false })),
+          ...seqState.customPresets.map(p => ({ ...p, category: 'Custom', tags: ['Custom'], isCustom: true }))
+        ];
+
+        const filtered = allPresets.filter(p => {
+          if (seqState.category === 'All') return true;
+          if (seqState.category === 'Custom') return p.isCustom;
+          return (p.tags || [p.category]).includes(seqState.category);
+        });
+
+        if (filtered.length === 0) {
+          list.innerHTML = '<div class="col-span-full text-center py-8 text-xs text-zinc-400 border border-dashed border-zinc-700 rounded-2xl">No saved custom progressions yet. Build one in the <strong class="text-purple-300">Builder</strong> tab and click <strong class="text-emerald-300">Save Custom</strong>.</div>';
+          return;
+        }
+
+        filtered.forEach(prog => {
+          const isVaried = Boolean(seqState.presetOverrides[prog.id]);
+          const activeSteps = isVaried ? seqState.presetOverrides[prog.id] : prog.steps;
+          const resolved = activeSteps.map(st => resolveStepChord(st));
+          const romanSeq = resolved.map(r => r.roman).join(' – ');
+          const chordSeq = resolved.map(r => r.displayName).join(' · ');
+
+          const safeName = String(prog.name).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+          const safeCat = String(prog.category).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+          const safeRoman = String(romanSeq).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+          const safeChord = String(chordSeq).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+
+          const card = document.createElement('div');
+          card.className = 'p-3 rounded-2xl border border-zinc-700/80 bg-zinc-950/60 hover:border-purple-500/70 flex flex-col justify-between gap-2.5';
+          card.innerHTML = `
+            <div>
+              <div class="flex items-start justify-between gap-2">
+                <div class="text-xs font-extrabold text-zinc-100">${safeName}${isVaried ? ' <span class="text-[9.5px] font-bold text-purple-300/90 ml-1">• var</span>' : ''}</div>
+                <span class="text-[10px] font-bold px-1.5 py-0.5 rounded-full bg-zinc-800 border border-zinc-700 text-purple-300 shrink-0">${safeCat}</span>
+              </div>
+              <div class="text-[11px] font-semibold text-purple-300 mt-1 truncate">${safeRoman}</div>
+              <div class="text-[10.5px] font-mono text-zinc-400 mt-0.5 truncate">${safeChord}</div>
+            </div>
+            <div class="flex flex-wrap items-center gap-1.5">
+              <button type="button" data-action="play" class="btn-chip px-2.5 py-1 rounded-full text-[11px] font-semibold bg-purple-700 hover:bg-purple-600 text-white">▶ Play</button>
+              <button type="button" data-action="load" class="btn-chip px-2.5 py-1 rounded-full text-[11px] font-semibold bg-zinc-800 hover:bg-zinc-700 border border-zinc-700 text-zinc-200">Load into Builder</button>
+              ${prog.isCustom ? `
+                <button type="button" data-action="rename" class="btn-chip px-2 py-1 rounded-full text-[10.5px] font-semibold bg-zinc-800 hover:bg-zinc-700 text-zinc-300">Rename</button>
+                <button type="button" data-action="delete" class="btn-chip px-2 py-1 rounded-full text-[10.5px] font-semibold bg-rose-950/70 hover:bg-rose-900 border border-rose-800/70 text-rose-200">Delete</button>
+              ` : ''}
+              <button type="button" data-action="shuffle" title="Refresh variation (keeps ${safeCat} feel)" aria-label="Refresh ${safeName} variation" class="btn-chip ml-auto w-7 h-7 rounded-full border ${isVaried ? 'border-purple-500/80 bg-purple-950/60 text-purple-200' : 'border-zinc-700 bg-zinc-800/90 text-zinc-300'} hover:border-purple-400 hover:text-white inline-flex items-center justify-center shrink-0 transition-transform active:rotate-180">
+                <svg class="w-3.5 h-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                  <path d="M21 12a9 9 0 1 1-2.64-6.36"/>
+                  <polyline points="21 3 21 9 15 9"/>
+                </svg>
+              </button>
+            </div>
+          `;
+
+          card.querySelector('[data-action="play"]').addEventListener('click', () => {
+            playProgression({ name: prog.name, steps: cloneSteps(activeSteps), source: 'preset' }, 0);
+          });
+          card.querySelector('[data-action="load"]').addEventListener('click', () => {
+            seqState.builderSteps = cloneSteps(activeSteps);
+            seqState.builderName = prog.isCustom ? prog.name : `${prog.name}${isVaried ? ' (Var)' : ' (Copy)'}`;
+            seqState.editingCustomId = prog.isCustom ? prog.id : null;
+            setSeqTab('builder');
+            renderBuilderStrip();
+            showSeqToast(`Loaded "${prog.name}" into Builder.`);
+          });
+          card.querySelector('[data-action="shuffle"]').addEventListener('click', () => {
+            seqState.presetOverrides[prog.id] = generatePresetVariation(prog, activeSteps);
+            renderPresetsGrid();
+            showSeqToast(`Shuffled "${prog.name}" (${prog.category} variation).`);
+          });
+          if (prog.isCustom) {
+            card.querySelector('[data-action="rename"]').addEventListener('click', () => {
+              seqState.builderSteps = cloneSteps(prog.steps);
+              seqState.builderName = prog.name;
+              seqState.editingCustomId = prog.id;
+              setSeqTab('builder');
+              renderBuilderStrip();
+              openSaveRow(prog.name);
+            });
+            card.querySelector('[data-action="delete"]').addEventListener('click', () => {
+              seqState.customPresets = seqState.customPresets.filter(item => item.id !== prog.id);
+              saveCustomPresetsToStorage(seqState.customPresets);
+              renderCategoryPills();
+              renderPresetsGrid();
+              showSeqToast(`Deleted "${prog.name}".`);
+            });
+          }
+          list.appendChild(card);
+        });
+      }
+
+      function renderBuilderStrip() {
+        const strip = document.getElementById('seqBuilderStrip');
+        const meta = document.getElementById('seqBuilderMeta');
+        if (!strip || !meta) return;
+        strip.innerHTML = '';
+        meta.textContent = `${seqState.builderSteps.length} / 16 steps · ${seqState.builderName}`;
+
+        const degreeOptions = [
+          { val: '1', label: 'I / ♭III' },
+          { val: '2', label: 'ii / iv' },
+          { val: '3', label: 'iii / v' },
+          { val: '4', label: 'IV / ♭VI' },
+          { val: '5', label: 'V / ♭VII' },
+          { val: '6', label: 'vi / i' },
+          { val: '7', label: 'vii° / ii°' },
+          { val: 'II7', label: 'II(7) V/V' },
+          { val: 'III7', label: 'III(7) V/vi' }
+        ];
+
+        seqState.builderSteps.forEach((step, idx) => {
+          const info = resolveStepChord(step);
+          const isPlayingStep = state.isPlaying && seqState.highlightedStep === idx && state.activeProg && state.activeProg.source === 'builder';
+
+          const card = document.createElement('div');
+          card.className = 'rounded-2xl border p-2 flex flex-col gap-1.5 transition-all ' + (
+            isPlayingStep
+              ? 'border-purple-400 ring-2 ring-purple-500 bg-purple-950/40 shadow-lg'
+              : 'border-zinc-700/90 bg-zinc-950/70'
+          );
+
+          const topBtn = document.createElement('button');
+          topBtn.type = 'button';
+          topBtn.className = 'w-full rounded-xl px-2 py-1.5 text-left border border-black/20 flex items-center justify-between gap-1';
+          topBtn.style.backgroundColor = info.color;
+          const darkText = state.colorTheme !== 'solid';
+          topBtn.innerHTML = `
+            <span class="text-[11px] font-extrabold ${darkText ? 'text-zinc-950' : 'text-white'} truncate">${info.displayName}</span>
+            <span class="text-[9.5px] font-bold ${darkText ? 'text-zinc-800' : 'text-white/85'} shrink-0">${info.roman}</span>
+          `;
+          topBtn.addEventListener('click', () => {
+            playChord(info.rootPc, info.ext, Math.max(0.4, step.beats * (60 / seqState.bpm)), step.octaveShift);
+          });
+          card.appendChild(topBtn);
+
+          // Degree select
+          const degSel = document.createElement('select');
+          degSel.className = 'w-full bg-zinc-900 border border-zinc-700 rounded-lg px-1.5 py-1 text-[10.5px] text-zinc-100';
+          degreeOptions.forEach(o => {
+            const opt = document.createElement('option');
+            opt.value = o.val;
+            opt.textContent = o.label;
+            if (String(step.degree) === o.val) opt.selected = true;
+            degSel.appendChild(opt);
+          });
+          degSel.addEventListener('change', () => {
+            step.degree = (degSel.value === 'II7' || degSel.value === 'III7') ? degSel.value : Number(degSel.value);
+            renderBuilderStrip();
+          });
+          card.appendChild(degSel);
+
+          // Extension override select
+          const extSel = document.createElement('select');
+          extSel.className = 'w-full bg-zinc-900 border border-zinc-700 rounded-lg px-1.5 py-1 text-[10.5px] text-zinc-100';
+          EXT_OPTIONS.forEach(o => {
+            const opt = document.createElement('option');
+            opt.value = o.val;
+            opt.textContent = `Ext: ${o.label}`;
+            if ((step.ext || '') === o.val) opt.selected = true;
+            extSel.appendChild(opt);
+          });
+          extSel.addEventListener('change', () => {
+            step.ext = extSel.value;
+            renderBuilderStrip();
+          });
+          card.appendChild(extSel);
+
+          // Beats & Octave row
+          const row = document.createElement('div');
+          row.className = 'grid grid-cols-2 gap-1';
+          const beatSel = document.createElement('select');
+          beatSel.className = 'bg-zinc-900 border border-zinc-700 rounded-lg px-1 py-0.5 text-[10px] text-zinc-200';
+          [0.5, 1, 2].forEach(b => {
+            const opt = document.createElement('option');
+            opt.value = String(b);
+            opt.textContent = `${b}b`;
+            if (Number(step.beats) === b) opt.selected = true;
+            beatSel.appendChild(opt);
+          });
+          beatSel.addEventListener('change', () => { step.beats = Number(beatSel.value); });
+
+          const octSel = document.createElement('select');
+          octSel.className = 'bg-zinc-900 border border-zinc-700 rounded-lg px-1 py-0.5 text-[10px] text-zinc-200';
+          [-1, 0, 1].forEach(o => {
+            const opt = document.createElement('option');
+            opt.value = String(o);
+            opt.textContent = `Oct ${o > 0 ? '+' + o : o}`;
+            if (Number(step.octaveShift || 0) === o) opt.selected = true;
+            octSel.appendChild(opt);
+          });
+          octSel.addEventListener('change', () => { step.octaveShift = Number(octSel.value); });
+
+          row.appendChild(beatSel);
+          row.appendChild(octSel);
+          card.appendChild(row);
+
+          // Move / Duplicate / Delete buttons
+          const actRow = document.createElement('div');
+          actRow.className = 'flex items-center justify-between gap-0.5 pt-0.5';
+          const mkMini = (label, title, disabled, fn) => {
+            const b = document.createElement('button');
+            b.type = 'button';
+            b.title = title;
+            b.disabled = disabled;
+            b.textContent = label;
+            b.className = 'btn-chip flex-1 py-0.5 rounded-md text-[10px] font-bold border border-zinc-700 bg-zinc-800 text-zinc-300 hover:bg-zinc-700 disabled:opacity-30';
+            b.addEventListener('click', fn);
+            return b;
+          };
+          actRow.appendChild(mkMini('←', 'Move left', idx === 0, () => {
+            [seqState.builderSteps[idx - 1], seqState.builderSteps[idx]] = [seqState.builderSteps[idx], seqState.builderSteps[idx - 1]];
+            renderBuilderStrip();
+          }));
+          actRow.appendChild(mkMini('→', 'Move right', idx === seqState.builderSteps.length - 1, () => {
+            [seqState.builderSteps[idx], seqState.builderSteps[idx + 1]] = [seqState.builderSteps[idx + 1], seqState.builderSteps[idx]];
+            renderBuilderStrip();
+          }));
+          actRow.appendChild(mkMini('⧉', 'Duplicate step', seqState.builderSteps.length >= 16, () => {
+            seqState.builderSteps.splice(idx + 1, 0, { ...step });
+            renderBuilderStrip();
+          }));
+          actRow.appendChild(mkMini('✕', 'Delete step', seqState.builderSteps.length <= 1, () => {
+            seqState.builderSteps.splice(idx, 1);
+            renderBuilderStrip();
+          }));
+          card.appendChild(actRow);
+
+          strip.appendChild(card);
+        });
+      }
+
+      function renderProgressions() {
+        renderKeyStatusBadge();
+        renderCategoryPills();
+        renderPresetsGrid();
+        renderBuilderStrip();
+      }
+
+      function setSeqTab(tab) {
+        seqState.tab = tab;
+        const pBtn = document.getElementById('seqTabPresetsBtn');
+        const bBtn = document.getElementById('seqTabBuilderBtn');
+        const pPanel = document.getElementById('seqPresetsPanel');
+        const bPanel = document.getElementById('seqBuilderPanel');
+        const activeCls = 'btn-chip px-3 py-1 rounded-full text-xs font-semibold bg-purple-700 text-white shadow-sm';
+        const idleCls   = 'btn-chip px-3 py-1 rounded-full text-xs font-semibold text-zinc-400 hover:text-zinc-100';
+        pBtn.className = tab === 'presets' ? activeCls : idleCls;
+        bBtn.className = tab === 'builder' ? activeCls : idleCls;
+        pPanel.classList.toggle('hidden', tab !== 'presets');
+        bPanel.classList.toggle('hidden', tab !== 'builder');
+      }
+
+      function applyVoicingStyle(style) {
+        seqState.builderSteps = seqState.builderSteps.map(step => {
+          const isSecDom = step.degree === 'II7' || step.degree === 'III7';
+          const slot = !isSecDom ? DIATONIC_SLOTS.find(d => d.degree === Number(step.degree)) : null;
+          if (style === 'triads') return { ...step, ext: '' };
+          if (style === 'blues') return { ...step, ext: isSecDom || (slot && slot.ring === 'maj') ? '7' : (slot && slot.ring === 'min' ? 'm7' : 'm7b5') };
+          if (style === '7ths') {
+            if (isSecDom) return { ...step, ext: '7' };
+            if (slot && slot.degree === 5) return { ...step, ext: '7' };
+            if (slot && slot.ring === 'maj') return { ...step, ext: 'maj7' };
+            if (slot && slot.ring === 'min') return { ...step, ext: 'm7' };
+            return { ...step, ext: 'm7b5' };
+          }
+          // jazz extensions
+          if (isSecDom) return { ...step, ext: '9' };
+          if (slot && slot.degree === 5) return { ...step, ext: '13' };
+          if (slot && slot.ring === 'maj') return { ...step, ext: 'maj9' };
+          if (slot && slot.ring === 'min') return { ...step, ext: 'm9' };
+          return { ...step, ext: 'm7b5' };
+        });
+        renderBuilderStrip();
+        showSeqToast(`Applied "${style}" voicing style.`);
+      }
+
+      function openSaveRow(defaultName) {
+        const row = document.getElementById('seqSaveRow');
+        const input = document.getElementById('seqCustomNameInput');
+        input.value = defaultName || seqState.builderName || 'My Progression';
+        row.classList.remove('hidden');
+        input.focus();
+      }
+
+      function updatePlayButton() {
+        const btn = document.getElementById('playScaleBtn');
+        if (btn) {
+          btn.textContent = state.isPlaying
+            ? '⏸ Pause'
+            : (isMinorActive() ? '▶ Play i–vii°' : '▶ Play I–vii°');
+        }
+        const seqBtn = document.getElementById('seqPlayBtn');
+        if (seqBtn) {
+          seqBtn.textContent = state.isPlaying ? '⏸ Pause' : '▶ Play';
+        }
+      }
+
+      function stopProgression(resetStep = true) {
+        state.playingTimers.forEach(clearTimeout);
+        state.playingTimers = [];
+        state.isPlaying = false;
+        seqState.highlightedStep = -1;
+        if (resetStep) {
+          state.activeProg = null;
+          state.activeProgStep = 0;
+          document.getElementById('activeProgBar').classList.add('hidden');
+        }
+        updatePlayButton();
+        renderBuilderStrip();
+      }
+
+      function normalizeProgToSteps(prog) {
+        if (Array.isArray(prog.steps)) return prog.steps;
+        return (prog.degrees || []).map(deg => ({
+          degree: deg,
+          ext: '',
+          beats: 1,
+          octaveShift: 0
+        }));
+      }
+
+      function playProgression(prog, startStep = 0) {
+        state.playingTimers.forEach(clearTimeout);
+        state.playingTimers = [];
+        ensureAudio();
+        const steps = normalizeProgToSteps(prog);
+        if (!steps.length) return;
+
+        state.isPlaying = true;
+        state.activeProg = { ...prog, steps };
+        state.activeProgStep = startStep;
+        updatePlayButton();
+
+        const bar = document.getElementById('activeProgBar');
+        const txt = document.getElementById('activeProgText');
+        bar.classList.remove('hidden');
+
+        const beatSec = 60 / Math.max(60, Math.min(180, seqState.bpm));
+        let elapsedMs = 0;
+
+        for (let stepIdx = startStep; stepIdx < steps.length; stepIdx++) {
+          const step = steps[stepIdx];
+          const stepMs = Math.max(180, step.beats * beatSec * 1000);
+          const scheduledAt = elapsedMs;
+          elapsedMs += stepMs;
+
+          const t = setTimeout(() => {
+            if (!state.isPlaying) return;
+            state.activeProgStep = stepIdx;
+            seqState.highlightedStep = stepIdx;
+            const info = resolveStepChord(step);
+            const durSec = Math.max(0.28, step.beats * beatSec * 0.95);
+            playChord(info.rootPc, info.ext, durSec, step.octaveShift);
+
+            if (info.diatonicSlot) {
+              state.selectedRoman = info.diatonicSlot.roman;
+              state.selectedExt = info.ext;
+            }
+            renderPanels();
+            txt.textContent = `${prog.name || 'Sequence'} · Step ${stepIdx + 1}/${steps.length}: ${info.displayName} (${info.roman})`;
+
+            if (stepIdx === steps.length - 1) {
+              state.playingTimers.push(setTimeout(() => {
+                if (!state.isPlaying) return;
+                if (seqState.loop) {
+                  playProgression(state.activeProg, 0);
+                } else {
+                  stopProgression(true);
+                }
+              }, stepMs));
+            }
+          }, scheduledAt);
+          state.playingTimers.push(t);
+        }
+      }
+
+      // Wire up Progression Builder & Sequencer events
+      function initSequencerEvents() {
+        document.getElementById('seqTabPresetsBtn').addEventListener('click', () => setSeqTab('presets'));
+        document.getElementById('seqTabBuilderBtn').addEventListener('click', () => setSeqTab('builder'));
+
+        const bpmSlider = document.getElementById('seqBpmSlider');
+        const bpmInput = document.getElementById('seqBpmInput');
+        const syncBpm = (val, reschedule = false) => {
+          const clamped = Math.max(60, Math.min(180, Number(val) || 100));
+          seqState.bpm = clamped;
+          bpmSlider.value = String(clamped);
+          bpmInput.value = String(clamped);
+          if (reschedule && state.isPlaying && state.activeProg) {
+            const total = normalizeProgToSteps(state.activeProg).length;
+            const nextStep = state.activeProgStep + 1 < total ? state.activeProgStep + 1 : 0;
+            playProgression(state.activeProg, nextStep);
+          }
+        };
+        bpmSlider.addEventListener('input', () => syncBpm(bpmSlider.value, false));
+        bpmSlider.addEventListener('change', () => syncBpm(bpmSlider.value, true));
+        bpmInput.addEventListener('change', () => syncBpm(bpmInput.value, true));
+
+        const loopBtn = document.getElementById('seqLoopBtn');
+        loopBtn.addEventListener('click', () => {
+          seqState.loop = !seqState.loop;
+          loopBtn.textContent = seqState.loop ? 'Loop: On' : 'Loop: Off';
+          loopBtn.className = 'btn-chip px-2.5 py-1.5 rounded-full text-xs font-semibold border ' + (
+            seqState.loop ? 'border-purple-500 bg-purple-700 text-white' : 'border-zinc-700 bg-zinc-800 text-zinc-300 hover:bg-zinc-700'
+          );
+        });
+
+        const lockBtn = document.getElementById('seqLockKeyBtn');
+        lockBtn.addEventListener('click', () => {
+          seqState.lockKey = !seqState.lockKey;
+          if (seqState.lockKey) {
+            seqState.lockedWheelIdx = state.wheelIdx;
+            seqState.lockedMode = state.mode;
+          }
+          lockBtn.textContent = seqState.lockKey ? 'Key Locked' : 'Lock Key';
+          lockBtn.className = 'btn-chip px-2.5 py-1.5 rounded-full text-xs font-semibold border ' + (
+            seqState.lockKey ? 'border-amber-500 bg-amber-700/80 text-amber-100' : 'border-zinc-700 bg-zinc-800 text-zinc-300 hover:bg-zinc-700'
+          );
+          renderProgressions();
+        });
+
+        document.getElementById('seqPlayBtn').addEventListener('click', () => {
+          if (state.isPlaying) {
+            stopProgression(false);
+            return;
+          }
+          if (state.activeProg) {
+            const next = (state.activeProgStep + 1 < state.activeProg.steps.length) ? state.activeProgStep + 1 : 0;
+            playProgression(state.activeProg, next);
+          } else {
+            playProgression({ name: seqState.builderName, steps: cloneSteps(seqState.builderSteps), source: 'builder' }, 0);
+          }
+        });
+
+        document.getElementById('seqStopBtn').addEventListener('click', () => stopProgression(true));
+
+        document.getElementById('voicingTriadsBtn').addEventListener('click', () => applyVoicingStyle('triads'));
+        document.getElementById('voicing7thsBtn').addEventListener('click', () => applyVoicingStyle('7ths'));
+        document.getElementById('voicingJazzBtn').addEventListener('click', () => applyVoicingStyle('jazz'));
+        document.getElementById('voicingBluesBtn').addEventListener('click', () => applyVoicingStyle('blues'));
+
+        document.getElementById('seqAddStepBtn').addEventListener('click', () => {
+          if (seqState.builderSteps.length >= 16) {
+            showSeqToast('Maximum of 16 steps reached.', true);
+            return;
+          }
+          seqState.builderSteps.push({ degree: 1, ext: '', beats: 1, octaveShift: 0 });
+          renderBuilderStrip();
+        });
+
+        document.getElementById('seqSaveCustomBtn').addEventListener('click', () => openSaveRow(seqState.builderName));
+        document.getElementById('seqCancelSaveBtn').addEventListener('click', () => document.getElementById('seqSaveRow').classList.add('hidden'));
+        document.getElementById('seqConfirmSaveBtn').addEventListener('click', () => {
+          const name = (document.getElementById('seqCustomNameInput').value || '').trim() || 'Custom Progression';
+          if (seqState.editingCustomId) {
+            const idx = seqState.customPresets.findIndex(p => p.id === seqState.editingCustomId);
+            if (idx >= 0) {
+              seqState.customPresets[idx] = { ...seqState.customPresets[idx], name, steps: cloneSteps(seqState.builderSteps) };
+            }
+          } else {
+            const id = 'custom-' + Date.now();
+            seqState.customPresets.push({ id, name, steps: cloneSteps(seqState.builderSteps) });
+            seqState.editingCustomId = id;
+          }
+          seqState.builderName = name;
+          saveCustomPresetsToStorage(seqState.customPresets);
+          document.getElementById('seqSaveRow').classList.add('hidden');
+          renderCategoryPills();
+          renderPresetsGrid();
+          renderBuilderStrip();
+          showSeqToast(`Saved "${name}" to Custom presets.`);
+        });
+
+        document.getElementById('seqCopyChordsBtn').addEventListener('click', () => {
+          const text = seqState.builderSteps.map(st => resolveStepChord(st).displayName).join(' - ');
+          if (navigator.clipboard && navigator.clipboard.writeText) {
+            navigator.clipboard.writeText(text).then(() => showSeqToast(`Copied: ${text}`)).catch(() => fallbackCopy(text));
+          } else {
+            fallbackCopy(text);
+          }
+        });
+
+        function fallbackCopy(text) {
+          const ta = document.createElement('textarea');
+          ta.value = text;
+          document.body.appendChild(ta);
+          ta.select();
+          try { document.execCommand('copy'); showSeqToast(`Copied: ${text}`); } catch (_) { showSeqToast('Copy failed.', true); }
+          document.body.removeChild(ta);
+        }
+
+        document.getElementById('seqExportJsonBtn').addEventListener('click', () => {
+          const payload = JSON.stringify({
+            name: seqState.builderName,
+            bpm: seqState.bpm,
+            steps: seqState.builderSteps
+          }, null, 2);
+          const blob = new Blob([payload], { type: 'application/json' });
+          const url = URL.createObjectURL(blob);
+          const a = document.createElement('a');
+          a.href = url;
+          a.download = (seqState.builderName.replace(/[^a-z0-9]+/gi, '_').toLowerCase() || 'progression') + '.json';
+          document.body.appendChild(a);
+          a.click();
+          document.body.removeChild(a);
+          URL.revokeObjectURL(url);
+          showSeqToast('Exported progression JSON.');
+        });
+
+        document.getElementById('seqImportJsonInput').addEventListener('change', (e) => {
+          const file = e.target.files && e.target.files[0];
+          if (!file) return;
+          const reader = new FileReader();
+          reader.onload = () => {
+            try {
+              const data = JSON.parse(String(reader.result));
+              if (!data || !Array.isArray(data.steps) || data.steps.length === 0) {
+                throw new Error('Invalid format');
+              }
+              seqState.builderSteps = data.steps.slice(0, 16).map(st => ({
+                degree: (st.degree === 'II7' || st.degree === 'III7') ? st.degree : Math.max(1, Math.min(7, Number(st.degree) || 1)),
+                ext: (typeof st.ext === 'string' && Object.prototype.hasOwnProperty.call(CHORD_INTERVALS, st.ext)) ? st.ext : '',
+                beats: [0.5, 1, 2].includes(Number(st.beats)) ? Number(st.beats) : 1,
+                octaveShift: [-1, 0, 1].includes(Number(st.octaveShift)) ? Number(st.octaveShift) : 0
+              }));
+              if (typeof data.name === 'string' && data.name.trim()) seqState.builderName = data.name.trim();
+              if (typeof data.bpm === 'number') syncBpm(data.bpm);
+              setSeqTab('builder');
+              renderBuilderStrip();
+              showSeqToast(`Imported "${seqState.builderName}".`);
+            } catch (_) {
+              showSeqToast('Invalid JSON progression file.', true);
+            }
+          };
+          reader.readAsText(file);
+          e.target.value = '';
+        });
+      }
+
+      function setWheelIndex(newIdx, tick = false) {
+        const target = mod12(newIdx);
+        let diff = target - state.wheelIdx;
+        if (diff > 6) diff -= 12;
+        if (diff < -6) diff += 12;
+        state.wheelIdx = target;
+        state.visualAngle += diff * 30;
+        if (tick) playTick();
+        const disk = document.getElementById('overlaySvg');
+        disk.classList.add('snapping');
+        const ovSvg = document.getElementById('overlaySvg');
+        if (ovSvg) ovSvg.style.transform = `rotate(${state.visualAngle}deg)`;
+        renderPanels();
+      }
+
+      // Pointer drag rotation (cached center + rAF-throttled for smooth fullscreen spinning)
+      const svg = document.getElementById('chordWheelSvg');
+      const overlayDisk = document.getElementById('overlayDisk');
+      let isDragging = false;
+      let startAngle = 0;
+      let startVisual = 0;
+      let dragCenterX = 0;
+      let dragCenterY = 0;
+      let pendingSpinAngle = null;
+      let spinRafId = 0;
+      let draggingMoved = false;
+
+      function getPointerAngleFromCenter(e, cx, cy) {
+        return Math.atan2(e.clientY - cy, e.clientX - cx) * (180 / Math.PI);
+      }
+
+      function isWheelFullscreen() {
+        const vp = document.getElementById('wheelViewport');
+        return Boolean(document.fullscreenElement === vp || (vp && vp.classList.contains('is-fullscreen')));
+      }
+
+      overlayDisk.addEventListener('pointerdown', (e) => {
+        if (e.button !== 0) return;
+        isDragging = true;
+        draggingMoved = false;
+        const r = svg.getBoundingClientRect();
+        dragCenterX = r.left + r.width / 2;
+        dragCenterY = r.top + r.height / 2;
+        startAngle = getPointerAngleFromCenter(e, dragCenterX, dragCenterY);
+        startVisual = state.visualAngle;
+        pendingSpinAngle = startVisual;
+        const ovSvgEl = document.getElementById('overlaySvg');
+        if (ovSvgEl) ovSvgEl.classList.remove('snapping');
+        wheelViewport.classList.add('is-dragging');
+        overlayDisk.setPointerCapture(e.pointerId);
+      });
+
+      window.addEventListener('pointermove', (e) => {
+        if (!isDragging) return;
+        let delta = getPointerAngleFromCenter(e, dragCenterX, dragCenterY) - startAngle;
+        if (Math.abs(delta) > 3) draggingMoved = true;
+        if (delta > 180) delta -= 360;
+        if (delta < -180) delta += 360;
+        pendingSpinAngle = startVisual + delta;
+        if (!spinRafId) {
+          spinRafId = requestAnimationFrame(() => {
+            spinRafId = 0;
+            if (pendingSpinAngle === null) return;
+            const ovSvgEl = document.getElementById('overlaySvg');
+            if (ovSvgEl) ovSvgEl.style.transform = `rotate(${pendingSpinAngle}deg)`;
+            const liveIdx = mod12(Math.round(pendingSpinAngle / 30));
+            if (liveIdx !== state.wheelIdx) {
+              state.wheelIdx = liveIdx;
+              playTick();
+              if (!isWheelFullscreen()) renderPanels();
+            }
+          });
+        }
+      });
+
+      window.addEventListener('pointerup', (e) => {
+        if (!isDragging) return;
+        isDragging = false;
+        if (spinRafId) { cancelAnimationFrame(spinRafId); spinRafId = 0; }
+        let delta = getPointerAngleFromCenter(e, dragCenterX, dragCenterY) - startAngle;
+        if (delta > 180) delta -= 360;
+        if (delta < -180) delta += 360;
+        const snapped = Math.round((startVisual + delta) / 30) * 30;
+        state.visualAngle = snapped;
+        state.wheelIdx = mod12(Math.round(snapped / 30));
+        pendingSpinAngle = null;
+        const ovSvgEl = document.getElementById('overlaySvg');
+        if (ovSvgEl) {
+          ovSvgEl.classList.add('snapping');
+          ovSvgEl.style.transform = `rotate(${state.visualAngle}deg)`;
+        }
+        wheelViewport.classList.remove('is-dragging');
+        if (!isWheelFullscreen()) renderPanels();
+        setTimeout(() => { draggingMoved = false; }, 50);
+      });
+
+      // UI Events
+      document.getElementById('rotateCW').addEventListener('click', () => setWheelIndex(state.wheelIdx + 1, true));
+      document.getElementById('rotateCCW').addEventListener('click', () => setWheelIndex(state.wheelIdx - 1, true));
+
+      document.getElementById('modeMajorBtn').addEventListener('click', () => {
+        if (state.mode === 'major') return;
+        const wasParallel = state.mode === 'parallel';
+        state.mode = 'major';
+        if (wasParallel) {
+          setWheelIndex(state.wheelIdx + 3, true);
+        } else {
+          playTick();
+          renderPanels();
+        }
+        updateModeButtons();
+        renderOverlay();
+      });
+
+      document.getElementById('modeRelMinorBtn').addEventListener('click', () => {
+        if (state.mode === 'minor') return;
+        const wasParallel = state.mode === 'parallel';
+        state.mode = 'minor';
+        if (wasParallel) {
+          setWheelIndex(state.wheelIdx + 3, true);
+        } else {
+          playTick();
+          renderPanels();
+        }
+        updateModeButtons();
+        renderOverlay();
+      });
+
+      document.getElementById('modeParallelMinorBtn').addEventListener('click', () => {
+        if (state.mode === 'parallel') return;
+        state.mode = 'parallel';
+        setWheelIndex(state.wheelIdx - 3, true);
+        updateModeButtons();
+        renderOverlay();
+      });
+
+      function updateModeButtons() {
+        const activeCls = 'btn-chip px-2.5 sm:px-3 py-1 rounded-full text-xs font-semibold bg-purple-700 text-white shadow-sm';
+        const idleCls   = 'btn-chip px-2.5 sm:px-3 py-1 rounded-full text-xs font-semibold text-zinc-400 hover:text-zinc-100';
+        document.getElementById('modeMajorBtn').className = state.mode === 'major' ? activeCls : idleCls;
+        document.getElementById('modeRelMinorBtn').className = state.mode === 'minor' ? activeCls : idleCls;
+        document.getElementById('modeParallelMinorBtn').className = state.mode === 'parallel' ? activeCls : idleCls;
+      }
+
+      document.getElementById('overlayStyleBtn').addEventListener('click', () => {
+        const order = ['frosted', 'tinted', 'clear'];
+        state.overlayStyle = order[(order.indexOf(state.overlayStyle) + 1) % order.length];
+        document.getElementById('overlayStyleLabel').textContent =
+          state.overlayStyle === 'frosted' ? 'Frosted' : state.overlayStyle === 'tinted' ? 'Tinted' : 'Clear';
+        renderOverlay();
+      });
+
+      document.getElementById('toggleSuggestions').addEventListener('change', (e) => {
+        state.showSuggestions = e.target.checked;
+        renderOverlay();
+      });
+
+      const savedAccentHex = (() => {
+        try { return localStorage.getItem(ACCENT_STORAGE_KEY); } catch (_) { return null; }
+      })();
+      if (savedAccentHex && /^#[0-9a-fA-F]{6}$/.test(savedAccentHex)) {
+        applyAccentColor(savedAccentHex, false, false);
+      }
+      const accentPickerEl = document.getElementById('accentColorPicker');
+      const accentPillEl = document.getElementById('accentColorPill');
+      if (accentPickerEl) {
+        accentPickerEl.addEventListener('input', (e) => applyAccentColor(e.target.value, true, true));
+        accentPickerEl.addEventListener('change', (e) => applyAccentColor(e.target.value, true, true));
+      }
+      if (accentPillEl) {
+        accentPillEl.addEventListener('dblclick', (e) => {
+          e.preventDefault();
+          applyAccentColor(DEFAULT_ACCENT_HEX, true, true);
+        });
+      }
+
+      document.getElementById('instrumentSelect').addEventListener('change', (e) => {
+        state.instrument = e.target.value;
+        const dot = document.getElementById('pianoStatusDot');
+        if (dot) {
+          if (state.instrument === 'piano') {
+            dot.className = 'w-1.5 h-1.5 rounded-full shrink-0 ' + (realPianoReady ? 'bg-emerald-400' : 'bg-zinc-400');
+          } else if (state.instrument === 'guitar') {
+            dot.className = 'w-1.5 h-1.5 rounded-full shrink-0 bg-amber-400';
+          } else if (state.instrument === 'organ') {
+            dot.className = 'w-1.5 h-1.5 rounded-full shrink-0 bg-purple-400';
+          } else {
+            dot.className = 'w-1.5 h-1.5 rounded-full shrink-0 bg-sky-400';
+          }
+        }
+        // Quick preview of the currently selected chord when switching instruments
+        const slot = DIATONIC_SLOTS.find(sl => sl.roman === state.selectedRoman) || DIATONIC_SLOTS[0];
+        const ch = getSlotChord(slot);
+        const enh = ch.splitPair ? getActiveEnharmonic(ch.name, ch.rootPc, ch.splitPair) : null;
+        const previewPc = enh ? parseRootFromChordName(enh.activeName).pc : ch.rootPc;
+        playChord(previewPc, state.selectedExt || slot.quality, 0.9);
+      });
+
+      document.getElementById('soundToggle').addEventListener('click', () => {
+        state.soundOn = !state.soundOn;
+        document.getElementById('soundIcon').textContent = state.soundOn ? '🔊' : '🔇';
+        document.getElementById('soundLabel').textContent = state.soundOn ? 'Sound On' : 'Muted';
+      });
+
+      document.getElementById('playScaleBtn').addEventListener('click', () => {
+        if (state.isPlaying) {
+          stopProgression(false); // Pause in place
+          return;
+        }
+        const scaleProg = isMinorActive()
+          ? { name: 'Scale', numerals: ['i', 'ii°', '♭III', 'iv', 'v', '♭VI', '♭VII'], degrees: [6, 7, 1, 2, 3, 4, 5] }
+          : { name: 'Scale', numerals: ['I', 'ii', 'iii', 'IV', 'V', 'vi', 'vii°'], degrees: [1, 2, 3, 4, 5, 6, 7] };
+        const resumeProg = state.activeProg || scaleProg;
+        const resumeLen = normalizeProgToSteps(resumeProg).length;
+        const resumeStep = state.activeProg ? (state.activeProgStep + 1 < resumeLen ? state.activeProgStep + 1 : 0) : 0;
+        playProgression(resumeProg, resumeStep);
+      });
+      document.getElementById('stopProgBtn').addEventListener('click', () => stopProgression(true));
+
+      // Fullscreen toggle (native with seamless in-page CSS fallback)
+      const fsBtn = document.getElementById('fullscreenBtn');
+      const fsEnter = document.getElementById('fsIconEnter');
+      const fsExit = document.getElementById('fsIconExit');
+
+      function updateFsIcons(active) {
+        fsEnter.classList.toggle('hidden', active);
+        fsExit.classList.toggle('hidden', !active);
+      }
+
+      fsBtn.addEventListener('click', () => {
+        const isCssFs = wheelViewport.classList.contains('is-fullscreen');
+        const isNativeFs = document.fullscreenElement === wheelViewport;
+        if (isNativeFs) {
+          document.exitFullscreen().catch(() => {});
+          return;
+        }
+        if (isCssFs) {
+          wheelViewport.classList.remove('is-fullscreen');
+          updateFsIcons(false);
+          return;
+        }
+        if (wheelViewport.requestFullscreen) {
+          wheelViewport.requestFullscreen().then(() => {
+            updateFsIcons(true);
+          }).catch(() => {
+            wheelViewport.classList.add('is-fullscreen');
+            updateFsIcons(true);
+          });
+        } else {
+          wheelViewport.classList.add('is-fullscreen');
+          updateFsIcons(true);
+        }
+      });
+
+      document.addEventListener('fullscreenchange', () => {
+        const active = document.fullscreenElement === wheelViewport;
+        if (!active && !wheelViewport.classList.contains('is-fullscreen')) {
+          updateFsIcons(false);
+          renderPanels();
+        } else if (active) {
+          updateFsIcons(true);
+        }
+      });
+
+      window.addEventListener('keydown', (e) => {
+        if (e.key === 'Escape' && wheelViewport.classList.contains('is-fullscreen')) {
+          wheelViewport.classList.remove('is-fullscreen');
+          updateFsIcons(false);
+          renderPanels();
+        }
+      });
+
+      window.addEventListener('keydown', (e) => {
+        if (e.key === 'ArrowRight') setWheelIndex(state.wheelIdx + 1, true);
+        if (e.key === 'ArrowLeft') setWheelIndex(state.wheelIdx - 1, true);
+      });
+
+      // Zoom & Right-Mouse-Button Pan Controls
+      const wheelViewport = document.getElementById('wheelViewport');
+      const wheelZoomWrap = document.getElementById('wheelZoomWrap');
+      let isPanning = false;
+      let panStartX = 0;
+      let panStartY = 0;
+      let panOriginX = 0;
+      let panOriginY = 0;
+      let panMax = 200;
+      let panRafId = 0;
+      const zoomResetBtnEl = document.getElementById('zoomResetBtn');
+
+      function applyViewportTransform(instant = false, updateZoomLabel = true) {
+        wheelZoomWrap.style.transition = instant ? 'none' : 'transform 0.2s cubic-bezier(0.22, 1, 0.36, 1)';
+        wheelZoomWrap.style.transform = `translate3d(${state.panX}px, ${state.panY}px, 0) scale(${state.zoom})`;
+        if (updateZoomLabel && zoomResetBtnEl) {
+          zoomResetBtnEl.textContent = `${Math.round(state.zoom * 100)}%`;
+        }
+      }
+
+      function applyZoom(nextZoom) {
+        state.zoom = Math.max(0.7, Math.min(3.0, Math.round(nextZoom * 20) / 20));
+        if (state.zoom <= 1) {
+          state.panX = 0;
+          state.panY = 0;
+        }
+        applyViewportTransform(false);
+      }
+
+      document.getElementById('zoomInBtn').addEventListener('click', () => applyZoom(state.zoom + 0.15));
+      document.getElementById('zoomOutBtn').addEventListener('click', () => applyZoom(state.zoom - 0.15));
+      function fitWheelToScreen() {
+        state.panX = 0;
+        state.panY = 0;
+        applyZoom(1);
+      }
+      document.getElementById('zoomResetBtn').addEventListener('click', fitWheelToScreen);
+      document.getElementById('fitScreenBtn').addEventListener('click', fitWheelToScreen);
+
+      wheelViewport.addEventListener('wheel', (e) => {
+        e.preventDefault();
+        applyZoom(state.zoom + (e.deltaY < 0 ? 0.1 : -0.1));
+      }, { passive: false });
+
+      wheelViewport.addEventListener('contextmenu', (e) => {
+        e.preventDefault();
+      });
+
+      wheelViewport.addEventListener('pointerdown', (e) => {
+        if (e.button !== 2) return;
+        e.preventDefault();
+        isPanning = true;
+        panStartX = e.clientX;
+        panStartY = e.clientY;
+        panOriginX = state.panX;
+        panOriginY = state.panY;
+        const vpRect = wheelViewport.getBoundingClientRect();
+        panMax = Math.max(200, Math.round((Math.max(vpRect.width, vpRect.height) * state.zoom) / 2));
+        wheelViewport.classList.add('is-panning');
+        wheelViewport.style.cursor = 'grabbing';
+        try { wheelViewport.setPointerCapture(e.pointerId); } catch (_) {}
+      });
+
+      window.addEventListener('pointermove', (e) => {
+        if (!isPanning) return;
+        state.panX = Math.max(-panMax, Math.min(panMax, panOriginX + (e.clientX - panStartX)));
+        state.panY = Math.max(-panMax, Math.min(panMax, panOriginY + (e.clientY - panStartY)));
+        if (!panRafId) {
+          panRafId = requestAnimationFrame(() => {
+            panRafId = 0;
+            applyViewportTransform(true, false);
+          });
+        }
+      });
+
+      window.addEventListener('pointerup', (e) => {
+        if (!isPanning) return;
+        isPanning = false;
+        if (panRafId) { cancelAnimationFrame(panRafId); panRafId = 0; }
+        applyViewportTransform(true, false);
+        wheelViewport.classList.remove('is-panning');
+        wheelViewport.style.cursor = '';
+        try { wheelViewport.releasePointerCapture(e.pointerId); } catch (_) {}
+      });
+
+      function setColorTheme(theme) {
+        state.colorTheme = theme;
+        const activeCls = 'btn-chip px-2.5 py-1 rounded-full text-[11px] font-semibold bg-purple-700 text-white shadow-sm';
+        const idleCls   = 'btn-chip px-2.5 py-1 rounded-full text-[11px] font-semibold text-zinc-400 hover:text-zinc-100';
+        document.getElementById('themePastelBtn').className = theme === 'pastel' ? activeCls : idleCls;
+        document.getElementById('themeSolidBtn').className  = theme === 'solid'  ? activeCls : idleCls;
+        document.getElementById('themePlainBtn').className  = 'relative inline-flex items-center gap-1.5 ' + (theme === 'plain'  ? activeCls : idleCls);
+        renderBaseWheel();
+        renderOverlay();
+        renderPanels();
+      }
+      const DEFAULT_PLAIN_HEX = '#e4e4e7';
+      const PLAIN_STORAGE_KEY = 'chordWheelPlainHex';
+
+      function getHexLuminance(hex) {
+        const clean = hex.replace('#', '');
+        const n = parseInt(clean.length === 3 ? clean.split('').map(c => c + c).join('') : clean, 16);
+        const r = ((n >> 16) & 255) / 255;
+        const g = ((n >> 8) & 255) / 255;
+        const b = (n & 255) / 255;
+        return 0.2126 * r + 0.7152 * g + 0.0722 * b;
+      }
+
+      function lightenHex(hex, amount) {
+        const clean = hex.replace('#', '');
+        const num = parseInt(clean.length === 3 ? clean.split('').map(c => c + c).join('') : clean, 16);
+        const r = Math.min(255, Math.round(((num >> 16) & 255) + (255 - ((num >> 16) & 255)) * amount));
+        const g = Math.min(255, Math.round(((num >> 8) & 255) + (255 - ((num >> 8) & 255)) * amount));
+        const b = Math.min(255, Math.round((num & 255) + (255 - (num & 255)) * amount));
+        return '#' + [r, g, b].map(v => v.toString(16).padStart(2, '0')).join('');
+      }
+
+      function applyPlainWheelColor(hex, save = true, redraw = true) {
+        if (!/^#[0-9a-fA-F]{6}$/.test(hex)) return;
+        const isDefault = hex.toLowerCase() === DEFAULT_PLAIN_HEX;
+        const cA = isDefault ? '#f4f4f5' : hex;
+        const lum = getHexLuminance(cA);
+        const cB = isDefault ? '#e4e4e7' : (lum < 0.28 ? lightenHex(cA, 0.14) : shadeHex(cA, 0.09));
+        WHEEL_PALETTES.plain.colors = [cA, cB, cA, cB, cA, cB, cA, cB, cA, cB, cA, cB];
+        WHEEL_PALETTES.plain.text = lum < 0.50 ? '#f4f4f5' : '#18181b';
+        WHEEL_PALETTES.plain.sigText = lum < 0.50 ? '#e4e4e7' : '#3f3f46';
+
+        const dot = document.getElementById('plainColorDot');
+        if (dot) dot.style.background = cB;
+        const picker = document.getElementById('plainColorPicker');
+        if (picker && picker.value.toLowerCase() !== hex.toLowerCase()) picker.value = hex;
+        if (save) {
+          try { localStorage.setItem(PLAIN_STORAGE_KEY, hex); } catch (_) {}
+        }
+        if (redraw && state.colorTheme === 'plain') {
+          renderBaseWheel();
+          renderOverlay();
+          renderPanels();
+        }
+      }
+
+      const savedPlainHex = (() => {
+        try { return localStorage.getItem(PLAIN_STORAGE_KEY); } catch (_) { return null; }
+      })();
+      if (savedPlainHex && /^#[0-9a-fA-F]{6}$/.test(savedPlainHex)) {
+        applyPlainWheelColor(savedPlainHex, false, false);
+      }
+
+      const plainColorPickerEl = document.getElementById('plainColorPicker');
+      document.getElementById('themePastelBtn').addEventListener('click', () => setColorTheme('pastel'));
+      document.getElementById('themeSolidBtn').addEventListener('click',  () => setColorTheme('solid'));
+      document.getElementById('themePlainBtn').addEventListener('click', () => {
+        setColorTheme('plain');
+        if (plainColorPickerEl) plainColorPickerEl.click();
+      });
+      document.getElementById('themePlainBtn').addEventListener('dblclick', (e) => {
+        e.preventDefault();
+        applyPlainWheelColor(DEFAULT_PLAIN_HEX, true, true);
+      });
+      if (plainColorPickerEl) {
+        plainColorPickerEl.addEventListener('input', (e) => {
+          state.colorTheme = 'plain';
+          applyPlainWheelColor(e.target.value, true, true);
+        });
+        plainColorPickerEl.addEventListener('change', (e) => {
+          state.colorTheme = 'plain';
+          applyPlainWheelColor(e.target.value, true, true);
+        });
+      }
+
+      // Init
+      initSequencerEvents();
+      renderBaseWheel();
+      renderOverlay();
+      renderPanels();
+    })();
+  </script>
+</body>
+</html>
